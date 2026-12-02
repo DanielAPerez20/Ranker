@@ -1,7 +1,7 @@
 // Rotation vibe data: looks up how songs sound (ReccoBeats) and how listeners tag them (Last.fm).
 // Deploy in Supabase → Edge Functions → Deploy a new function → name it "vibe-data", paste this file.
 // Leave "Enforce JWT verification" ON, so only people signed in to Rotation can use it.
-// Needs the secret LASTFM_API_KEY for tags (sound data works without it).
+// Sound data needs no key. Last.fm tags are optional and need the secret LASTFM_API_KEY (a paid Last.fm Pro plan).
 const LASTFM = Deno.env.get('LASTFM_API_KEY') ?? '';
 const cors = {
   'Access-Control-Allow-Origin': '*',

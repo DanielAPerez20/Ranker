@@ -170,7 +170,7 @@ nav button[aria-current=page]{color:var(--accent)}
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v16</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v17</small></span>
   <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button>
 </header>
 <main id="app"></main>
@@ -838,6 +838,7 @@ async function featCache(){ if (!FEAT){ try{ FEAT = (await IDB.get('feat')) || {
 async function tagCache(){ if (!TAGS){ try{ TAGS = (await IDB.get('tags')) || {}; }catch{ TAGS = {}; } } return TAGS; }
 function saveCaches(){ clearTimeout(cacheT); cacheT = setTimeout(() => { if (FEAT) IDB.set('feat', FEAT).catch(() => {}); if (TAGS) IDB.set('tags', TAGS).catch(() => {}); }, 500); }
 let reccoMode = LS.get('reccoMode', 'direct');
+const USE_LASTFM = false;  // Last.fm now requires a paid Pro plan for API keys; set to true if you add LASTFM_API_KEY
 async function fetchFeatures(ids){
   const F = await featCache();
   const need = [...new Set(ids)].filter(id => id && !(id in F));
@@ -865,16 +866,16 @@ async function fetchFeatures(ids){
 const JUNK_TAGS = new Set(['seen live','favorites','favourite','favorite','favourites','albums i own','spotify','under 2000 listeners','my favorite','love','awesome','beautiful','amazing','cool','good','best','check out']);
 async function fetchTags(items){
   const T = await tagCache();
-  if (!CLOUD || st.tagsOff) return T;
+  if (!CLOUD || st.tagsOff || !USE_LASTFM) return T;
   const need = items.filter(s => !(songKey(s) in T)).slice(0, 60);
   for (let i = 0; i < need.length; i += 20){
     const chunk = need.slice(i, i + 20);
     try{
       const {data, error} = await sb.functions.invoke('vibe-data', {body:{src:'lastfm', items:chunk.map(s => ({artist:firstArtist(s), track:s.name}))}});
-      if (error || data?.error){ st.tagsOff = true; st.vibeDataMissing = true; break; }
+      if (error || data?.error){ st.tagsOff = true; break; }
       chunk.forEach((s, j) => { const a = norm(firstArtist(s));
         T[songKey(s)] = (data?.tags?.[j] || []).map(t => String(t[0] || t).toLowerCase().trim()).filter(t => t && !JUNK_TAGS.has(t) && norm(t) !== a && t.length < 30).slice(0, 8); });
-    }catch{ st.tagsOff = true; st.vibeDataMissing = true; break; }
+    }catch{ st.tagsOff = true; break; }
   }
   saveCaches(); return T;
 }
@@ -1482,7 +1483,7 @@ function viewVibe(v){
       body = (S.mine.length ? `<h2 class="h2">From your music</h2><ul class="list">${S.mine.map(sugRow).join('')}</ul>` : '')
         + (S.fresh.length ? `<h2 class="h2">New to you</h2><ul class="list">${S.fresh.map(sugRow).join('')}</ul>` : '')
         + (!S.mine.length && !S.fresh.length ? '<p class="muted">Nothing new fits yet. Add a few more songs, then refresh.</p>' : '')
-        + (st.vibeDataMissing ? `<p class="note" style="margin-top:14px">${S.sound ? 'Listener tags are off' : 'Sound and tag matching are off'} until the vibe-data function is set up in Supabase, so suggestions use artists and genres only.</p>` : '')
+        + (st.vibeDataMissing && !S.sound ? `<p class="note" style="margin-top:14px">Sound matching is off until the vibe-data function is set up in Supabase, so suggestions use artists and genres only.</p>` : '')
         + `<div class="foot"><span>Add or skip songs to teach this vibe.</span><button class="btn" data-act="v-sug-refresh">Refresh</button></div>`;
     }
   }
