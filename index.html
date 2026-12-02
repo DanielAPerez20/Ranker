@@ -2269,7 +2269,8 @@ document.addEventListener('click', e => {
   else if (a === 'copy'){ navigator.clipboard?.writeText(REDIRECT).then(() => toast('Copied'), () => toast('Couldn\u2019t copy. Select it instead.')); }
   else if (a === 'signout' && CLOUD){
     (async () => {
-      await cloudPush().catch(() => {});
+      const ok = await cloudPush().catch(() => false);
+      if (!ok){ st.syncSheet = true; renderSheet(); toast('Not signed out: your changes haven\u2019t saved to your account yet'); return; }
       await sb.auth.signOut().catch(() => {});
       LS.del('plPulled_' + (user?.id || ''));
       ['tok','me','known','upd','upd2','lastPoll','lastLog','trackSince','ranks','meta','lists','dirty','top_short_term','top_medium_term','top_long_term'].forEach(LS.del);
