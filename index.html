@@ -243,7 +243,7 @@ nav button[aria-current=page]{color:var(--accent)}
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v38</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v39</small></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button></span>
 </header>
 <main id="app"></main>
@@ -1359,7 +1359,7 @@ function libData(){
   }
   for (const e of songs.values()){
     const m = SMETA?.[e.sk], t = TM[(e.name + '|' + e.sub).toLowerCase()];
-    e.id ||= m?.id || t?.id || ''; e.img ||= m?.img || t?.img || ''; e.album = m?.album || null; e.albumId = m?.albumId || null; e.albumImg = m?.albumImg || '';
+    e.id ||= m?.id || t?.id || ''; e.img ||= m?.img || t?.img || ''; e.artists = m?.artists || t?.artists || null; e.album = m?.album || null; e.albumId = m?.albumId || null; e.albumImg = m?.albumImg || '';
   }
   const songList = [...songs.values()].sort((a, b) => b.c - a.c || b.ms - a.ms);
   const NA = nameArtistMap();
@@ -1382,7 +1382,7 @@ function libData(){
   return LIBC = {ver, songs, songList, arts, artistList, albs, albumList, unknown, NA};
 }
 const songItem = e => e.id
-  ? {type:'track', id:e.id, k:'track:' + e.id, name:e.name, sub:e.sub, img:e.img, url:'https://open.spotify.com/track/' + e.id, artists:e.aid ? [{id:e.aid, name:String(e.sub).split(', ')[0]}] : []}
+  ? {type:'track', id:e.id, k:'track:' + e.id, name:e.name, sub:e.sub, img:e.img, url:'https://open.spotify.com/track/' + e.id, artists:e.artists || (e.aid ? [{id:e.aid, name:String(e.sub).split(', ')[0]}] : [])}
   : {type:'track', id:'', k:'song:' + e.sk, name:e.name, sub:e.sub, img:e.img, artists:[]};
 const artistItem = (a, sub) => ({type:'artist', id:a.id || '', k:a.id ? 'artist:' + a.id : 'artist-n:' + norm(a.name), name:a.name, sub:sub ?? '', img:a.img || '', url:a.id ? 'https://open.spotify.com/artist/' + a.id : '', genres:a.genres || []});
 const albumItem = a => ({type:'album', id:a.id || '', k:a.id ? 'album:' + a.id : 'album-n:' + a.ak, name:a.name, sub:a.artist, img:a.img || '', url:a.id ? 'https://open.spotify.com/album/' + a.id : '', artists:[]});
@@ -1639,15 +1639,47 @@ function nameHtml(it){
 }
 function fillNeededGenres(){
   if (!NEED_G.size) return;
+  if (anBusy || genreFetching){ clearTimeout(fillNeededGenres.t); fillNeededGenres.t = setTimeout(fillNeededGenres, 700); return; }
   const items = [...NEED_G.values()].slice(0, 40); NEED_G.clear(); items.forEach(it => GTRIED.add(it.k));
-  fillGenres(items);
-  const noIds = items.filter(it => !(it.artists || []).some(a => a.id));
-  if (noIds.length) fillGenreNames(noIds.map(firstArtist), 16);
+  fillGenres(items.map(it => ({...it, artists:(it.artists || []).map(a => ({...a, id:a.id || artistIdByName(a.name)}))})));
+  const noIds = items.filter(it => !(it.artists || []).some(a => a.id) && !artistIdByName(firstArtist(it)));
+  if (noIds.length) fillArtistNames(noIds.map(firstArtist));
+}
+const ANAMES = LS.get('anames', {});
+function artistIdByName(name){
+  const k = norm(name); if (!k) return '';
+  if (ANAMES[k]) return ANAMES[k];
+  for (const r of ['short_term','medium_term','long_term']){ const a = st.top[r]?.artists.find(x => norm(x.name) === k); if (a) return ANAMES[k] = a.id; }
+  for (const it of Object.values(meta)){ if (it?.type === 'artist' && norm(it.name) === k) return ANAMES[k] = it.id; const a = (it?.artists || []).find(x => x.id && norm(x.name) === k); if (a) return ANAMES[k] = a.id; }
+  return '';
 }
 function nameGenres(name, id){
-  const g = id ? artistGenres(id) : null;
+  const g = artistGenres(id || artistIdByName(name));
   if (g && g.length) return g;
   return GN[norm(name)] || [];
+}
+// Find the Spotify artist for names-only songs (imported history), then their genres
+let anBusy = false, gRenderT;
+function genreRender(){ clearTimeout(gRenderT); gRenderT = setTimeout(() => { LIBC = null; render(); }, 350); }
+async function fillArtistNames(names){
+  if (anBusy) return;
+  const todo = [...new Set(names.filter(Boolean))].filter(n => !artistIdByName(n) && !GTRIED.has('n:' + norm(n))).slice(0, 24);
+  if (!todo.length) return;
+  anBusy = true; todo.forEach(n => GTRIED.add('n:' + norm(n)));
+  const empty = [];
+  try{
+    await pool(todo, 2, async n => {
+      try{
+        const j = await capi(`/search?type=artist&limit=5&q=${encodeURIComponent(n)}`, 24 * 30);
+        const a = (j.artists?.items || []).find(x => x && norm(x.name) === norm(n));
+        if (a){ ANAMES[norm(n)] = a.id; AG[a.id] = a.genres || []; if (!(a.genres || []).length) empty.push(n); else genreRender(); }
+        else empty.push(n);
+      }catch(e){ if (/limiting|session/.test(e.message)) throw e; }
+    });
+  }catch{}
+  LS.set('anames', ANAMES); LS.set('agenres', AG); LIBC = null; anBusy = false;
+  render();
+  if (empty.length) fillGenreNames(empty, 16);
 }
 function itemGenres(it){
   if (it.type === 'artist') return it.genres?.length ? it.genres : nameGenres(it.name, it.id);
@@ -2246,7 +2278,7 @@ function infoSheet(){
     infoBusy = it.k;
     const jobs = [];
     if (isT && it.id) jobs.push(fetchFeatures([it.id]).then(() => fillMissingSound([it], 1)));
-    if (it.type !== 'album' && !itemGenres(it).length) jobs.push(fillGenres([it]));
+    if (it.type !== 'album' && !itemGenres(it).length){ GTRIED.delete(it.k); GTRIED.delete('n:' + norm(firstArtist(it))); NEED_G.set(it.k, it); jobs.push(Promise.resolve().then(fillNeededGenres)); }
     if (jobs.length) Promise.all(jobs).catch(() => {}).finally(() => { if (st.info === it.k) renderSheet(); });
   }
   const ps = playStats(it), g = itemGenres(it), inV = isT ? vibes().filter(v => inVibe(v, it)) : [], x = isT ? featOf(it.id) : null;
@@ -2263,7 +2295,7 @@ function infoSheet(){
   return `<div class="scrim" data-act="close"></div>
   <div class="panel" role="dialog" aria-modal="true" aria-label="${esc(it.name)}">
     <div class="ihead">${it.url ? `<a href="${esc(it.url)}" target="_blank" rel="noopener" aria-label="Play ${esc(it.name)}">${art(it)}</a>` : art(it)}
-      <div style="min-width:0"><div class="kind" style="margin:0">${kind}${t ? ` · <span class="tierchip t-${t}">${t}</span>` : ''}</div><h2 class="iname">${esc(it.name)}</h2><div class="sub">${esc(it.sub)}</div></div></div>
+      <div style="min-width:0"><div class="kind" style="margin:0">${kind}${g.length ? ' \u00b7 ' + esc(titleCase(g[0])) : ''}${t ? ` · <span class="tierchip t-${t}">${t}</span>` : ''}</div><h2 class="iname">${esc(it.name)}</h2><div class="sub">${esc(it.sub)}</div></div></div>
     <div class="actions" style="margin:14px 0 4px">
       ${it.url ? `<a class="btn primary small" href="${esc(it.url)}" target="_blank" rel="noopener">Play on Spotify</a>` : ''}
       ${it.id || it.type !== 'track' ? `<button class="btn small" data-act="info-rank" aria-expanded="${!!st.infoRank}">${t ? 'Ranked ' + t + ' · change' : 'Rank'}</button>` : ''}
