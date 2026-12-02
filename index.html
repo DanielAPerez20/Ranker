@@ -149,7 +149,7 @@ nav button[aria-current=page]{color:var(--accent)}
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v10</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v11</small></span>
   <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button>
 </header>
 <main id="app"></main>
@@ -402,7 +402,29 @@ async function pollRecent(){
   }catch(e){ console.warn(e); }
   finally{ LS.set('lastPoll', Date.now()); st.polling = false; if (st.tab === 'stats') render(); }
 }
+function loadJSZip(){
+  if (window.JSZip) return Promise.resolve(window.JSZip);
+  return new Promise((res, rej) => { const sc = document.createElement('script');
+    sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+    sc.onload = () => res(window.JSZip); sc.onerror = () => rej(new Error('Couldn\u2019t open the zip. Unzip it and pick the StreamingHistory_music files instead.'));
+    document.head.appendChild(sc); });
+}
+async function expandZips(files){
+  const out = [];
+  for (const f of files){
+    if (!/\.zip$/i.test(f.name)){ out.push(f); continue; }
+    const JSZip = await loadJSZip(), zip = await JSZip.loadAsync(f);
+    for (const e of Object.values(zip.files)){
+      const name = e.name.split('/').pop();
+      if (e.dir || !/^(StreamingHistory_music|Streaming_History_Audio).*\.json$/i.test(name)) continue;
+      const text = await e.async('string');
+      out.push({name, text:async () => text});
+    }
+  }
+  return out;
+}
 async function importFiles(files){
+  files = await expandZips(files);
   const rows = []; let used = 0;
   for (const f of files){
     if (!/\.json$/i.test(f.name) || /podcast|video/i.test(f.name)) continue;
@@ -418,7 +440,7 @@ async function importFiles(files){
     }
     if (n) used++;
   }
-  if (!rows.length) throw new Error('No listening history found. Pick the files named StreamingHistory_music or Streaming_History_Audio.');
+  if (!rows.length) throw new Error('No listening history found. Pick the zip from Spotify, or the files named StreamingHistory_music or Streaming_History_Audio.');
   await loadPlays();
   const lo = Math.min(...rows.map(r => r[0])), hi = Math.max(...rows.map(r => r[0]));
   // Spotify's own history is exact, so it replaces what Rotation tracked over the same dates.
@@ -936,10 +958,10 @@ function viewStats(){
       <p class="muted" style="margin:0">Spotify only shares your last 50 plays with apps, so Rotation counts from the day you start using it. Spotify will email you your real history if you ask:</p>
       <ol class="steps">
         <li>Go to <a href="https://www.spotify.com/account/privacy/" target="_blank" rel="noopener">spotify.com/account/privacy</a>, tick Account data, and request it. It arrives by email in about 5 days.</li>
-        <li>Download the zip from the email and open it to unzip it.</li>
-        <li>Tap Import below and choose every file named StreamingHistory_music.</li>
+        <li>Download the zip from the email.</li>
+        <li>Tap Import below and choose the zip file Spotify sent you. You don\u2019t need to unzip it.</li>
       </ol>
-      <label class="btn primary filepick">Import history<input id="histfile" type="file" accept=".json,application/json" multiple></label>
+      <label class="btn primary filepick">Import history<input id="histfile" type="file" accept=".json,.zip,application/json,application/zip" multiple></label>
       ${st.importMsg ? `<p class="${st.importMsg.err ? 'err' : 'muted'}" style="margin:12px 0 0">${esc(st.importMsg.text)}</p>` : ''}
       <p class="note" style="margin:12px 0 0">Between imports, open Rotation at least every few hours of listening so no plays are missed.</p>
     </div>
