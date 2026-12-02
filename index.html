@@ -131,8 +131,8 @@ nav button[aria-current=page]{color:var(--accent)}
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v7</small></span>
-  <button class="linkbtn" id="signout" data-act="signout" hidden>Disconnect</button>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v8</small></span>
+  <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button>
 </header>
 <main id="app"></main>
 <nav id="nav" hidden>
@@ -145,6 +145,7 @@ nav button[aria-current=page]{color:var(--accent)}
 <div id="sheet" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 /* ---------- helpers ---------- */
 const $ = s => document.querySelector(s);
@@ -164,9 +165,21 @@ const fmtDate = d => new Date(d + 'T00:00:00').toLocaleDateString(undefined, {mo
 async function pool(items, n, fn){ let i = 0; await Promise.all(Array.from({length:n}, async () => { while (i < items.length){ const x = items[i++]; await fn(x); } })); }
 let tt; function toast(m){ const el = $('#toast'); el.textContent = m; el.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => el.classList.remove('show'), 2400); }
 
+/* ---------- CONFIG: fill these in once (see the setup guide) ---------- */
+const CONFIG = {
+  spotifyClientId: '',  // your Spotify app's Client ID
+  supabaseUrl: 'https://pgujclulqddmewpsmxhg.supabase.co',
+  supabaseKey: ''       // Supabase publishable key (safe to put here)
+};
+const getCid = () => CONFIG.spotifyClientId || LS.get('cid');
+const CLOUD = !!(CONFIG.supabaseUrl && CONFIG.supabaseKey && window.supabase);
+const sb = CLOUD ? window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey,
+  {auth:{flowType:'implicit', persistSession:true, autoRefreshToken:true, detectSessionInUrl:true}}) : null;
+let user = null;
+
 /* ---------- constants & state ---------- */
 const API = 'https://api.spotify.com/v1';
-const SCOPES = 'user-top-read user-read-recently-played user-library-read user-follow-read';
+const SCOPES = 'user-read-email user-top-read user-read-recently-played user-library-read user-follow-read';
 const REDIRECT = location.origin + location.pathname;
 const TIERS = ['S','A','B','C','D'];
 const TW = {S:5, A:4, B:3, C:2, D:0};
@@ -195,13 +208,13 @@ function setTier(it, t){
   if (t === null){ if (i > -1) arr.splice(i, 1); }
   else if (i > -1){ if (arr[i].t !== t){ arr.splice(i, 1); arr.push({k:it.k, t}); } }
   else arr.push({k:it.k, t});
-  LS.set('ranks', ranks);
+  LS.set('ranks', ranks); markDirty();
 }
 function moveInTier(k, dir){
   const arr = ranks[k.split(':')[0]]; const i = arr.findIndex(x => x.k === k); if (i < 0) return;
   let j = i + dir; while (j >= 0 && j < arr.length && arr[j].t !== arr[i].t) j += dir;
   if (j < 0 || j >= arr.length) return;
-  [arr[i], arr[j]] = [arr[j], arr[i]]; LS.set('ranks', ranks);
+  [arr[i], arr[j]] = [arr[j], arr[i]]; LS.set('ranks', ranks); markDirty();
 }
 
 /* ---------- auth (PKCE) ---------- */
@@ -210,7 +223,7 @@ async function challenge(v){ const d = await crypto.subtle.digest('SHA-256', new
 async function login(){
   const v = randStr(64), state = randStr(16);
   LS.set('pkce', v); LS.set('oauth_state', state);
-  const p = new URLSearchParams({client_id:LS.get('cid'), response_type:'code', redirect_uri:REDIRECT, scope:SCOPES, code_challenge_method:'S256', code_challenge:await challenge(v), state});
+  const p = new URLSearchParams({client_id:getCid(), response_type:'code', redirect_uri:REDIRECT, scope:SCOPES, code_challenge_method:'S256', code_challenge:await challenge(v), state});
   location.href = 'https://accounts.spotify.com/authorize?' + p;
 }
 function saveTok(j){ const t = LS.get('tok', {}); LS.set('tok', {access:j.access_token, refresh:j.refresh_token || t.refresh, exp:Date.now() + (j.expires_in - 60) * 1000}); }
@@ -221,7 +234,7 @@ async function handleCallback(){
   if (q.get('error')) throw new Error(q.get('error') === 'access_denied' ? 'Spotify connection was cancelled.' : 'Spotify returned an error: ' + q.get('error'));
   if (q.get('state') !== LS.get('oauth_state')) throw new Error('The login check didn\u2019t match. Tap Connect Spotify again.');
   const r = await fetch('https://accounts.spotify.com/api/token', {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'},
-    body:new URLSearchParams({client_id:LS.get('cid'), grant_type:'authorization_code', code:q.get('code'), redirect_uri:REDIRECT, code_verifier:LS.get('pkce')})});
+    body:new URLSearchParams({client_id:getCid(), grant_type:'authorization_code', code:q.get('code'), redirect_uri:REDIRECT, code_verifier:LS.get('pkce')})});
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error_description || 'Could not finish connecting to Spotify.');
   saveTok(j); LS.del('pkce'); LS.del('oauth_state');
@@ -233,7 +246,7 @@ async function getToken(){
   if (!t.refresh) return null;
   if (!refreshing) refreshing = (async () => {
     const r = await fetch('https://accounts.spotify.com/api/token', {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'},
-      body:new URLSearchParams({grant_type:'refresh_token', refresh_token:t.refresh, client_id:LS.get('cid')})});
+      body:new URLSearchParams({grant_type:'refresh_token', refresh_token:t.refresh, client_id:getCid()})});
     if (!r.ok){ LS.del('tok'); return null; }
     const j = await r.json(); saveTok(j); return j.access_token;
   })().finally(() => { refreshing = null; });
@@ -338,16 +351,17 @@ function loadPlays(){
     st.plReady = true; return PL;
   })();
 }
-async function addPlays(rows){
+async function addPlays(rows, push = true){
   await loadPlays();
-  let added = 0;
+  let added = 0; const fresh = [];
   for (const r of rows){
     if (!r[0] || isNaN(r[0]) || !r[2]) continue;
     const m = Math.floor(r[0] / 60000), n = String(r[2]).toLowerCase();
     if (PKEYS.has(m + '|' + n) || PKEYS.has((m - 1) + '|' + n) || PKEYS.has((m + 1) + '|' + n)) continue;
-    PKEYS.add(m + '|' + n); PL.push(r); added++;
+    PKEYS.add(m + '|' + n); PL.push(r); fresh.push(r); added++;
   }
   if (added){ PL.sort((a, b) => a[0] - b[0]); await IDB.set('plays', PL); }
+  if (added && push) pushPlays(fresh);
   return added;
 }
 async function pollRecent(){
@@ -385,6 +399,7 @@ async function importFiles(files){
   const lo = Math.min(...rows.map(r => r[0])), hi = Math.max(...rows.map(r => r[0]));
   // Spotify's own history is exact, so it replaces what Rotation tracked over the same dates.
   PL = PL.filter(p => !(p[7] === 'L' && p[0] >= lo && p[0] <= hi));
+  if (CLOUD && user){ try{ await sb.from('plays').delete().eq('user_id', user.id).eq('src', 'L').gte('ts', lo).lte('ts', hi); }catch{} }
   PKEYS = new Set(PL.map(p => pkey(p[0], p[2])));
   const added = await addPlays(rows);
   await IDB.set('plays', PL);
@@ -425,6 +440,69 @@ async function resolveArt(entries){
 }
 const fmtDur = ms => { const h = ms / 36e5; return h >= 1 ? (h < 10 ? h.toFixed(1) : Math.round(h)) + ' h' : Math.round(ms / 60000) + ' min'; };
 const fmtDay = t => new Date(t).toLocaleDateString(undefined, {month:'short', day:'numeric', year:'numeric'});
+
+/* ---------- your account: saved in Supabase ---------- */
+let syncT;
+function markDirty(){ LS.set('dirty', true); if (!CLOUD || !user) return; clearTimeout(syncT); syncT = setTimeout(cloudPush, 1500); }
+async function cloudPush(){
+  if (!CLOUD || !user) return;
+  const keep = new Set([...ranks.artist, ...ranks.album, ...ranks.track].map(r => r.k));
+  const m = {}; keep.forEach(k => { if (meta[k]) m[k] = meta[k]; });
+  const {error} = await sb.from('user_data').upsert({user_id:user.id, ranks, meta:m, lists, updated_at:new Date().toISOString()});
+  if (error){ console.warn('save failed', error.message); return; }
+  LS.set('dirty', false); LS.set('synced_' + user.id, true);
+}
+async function cloudPull(){
+  if (!CLOUD || !user) return;
+  const {data, error} = await sb.from('user_data').select('ranks,meta,lists').eq('user_id', user.id).maybeSingle();
+  if (error){ console.warn('load failed', error.message); return; }
+  const firstHere = !LS.get('synced_' + user.id), dirty = LS.get('dirty', false);
+  if (data && !firstHere && !dirty){
+    ranks = data.ranks || {artist:[], album:[], track:[]}; meta = {...meta, ...(data.meta || {})}; lists = data.lists || {heard:[], nope:[]};
+  } else if (data){
+    // First time on this device, or changes made offline: keep both, the account wins on conflicts.
+    for (const t of ['artist','album','track']){
+      const srv = data.ranks?.[t] || [], have = new Set(srv.map(r => r.k));
+      ranks[t] = [...srv, ...(ranks[t] || []).filter(r => !have.has(r.k))];
+    }
+    meta = {...meta, ...(data.meta || {})};
+    lists = {heard:[...new Set([...(data.lists?.heard || []), ...lists.heard])], nope:[...new Set([...(data.lists?.nope || []), ...lists.nope])]};
+  }
+  LS.set('ranks', ranks); LS.set('meta', meta); LS.set('lists', lists);
+  if (!data || firstHere || dirty) await cloudPush(); else LS.set('synced_' + user.id, true);
+  render();
+  pullPlays();
+}
+const toRow = p => ({user_id:user.id, ts:Math.round(p[0]), ms:p[1], track:p[2], artist:p[3], track_id:p[4] || null, img:p[5] || null, aid:p[6] || null, src:p[7]});
+async function pushPlays(rows){
+  if (!CLOUD || !user) return;
+  let q = []; try{ q = (await IDB.get('plq')) || []; }catch{}
+  q = q.concat(rows);
+  for (let i = 0; i < q.length; i += 500){
+    const {error} = await sb.from('plays').upsert(q.slice(i, i + 500).map(toRow), {onConflict:'user_id,ts,track', ignoreDuplicates:true});
+    if (error){ console.warn('play sync failed', error.message); await IDB.set('plq', q.slice(i)).catch(() => {}); return; }
+  }
+  await IDB.set('plq', []).catch(() => {});
+}
+async function pullPlays(){
+  if (!CLOUD || !user) return;
+  const key = 'plPulled_' + user.id; let since = LS.get(key, '1970-01-01T00:00:00Z'), got = 0;
+  for (;;){
+    const {data, error} = await sb.from('plays').select('ts,ms,track,artist,track_id,img,aid,src,inserted_at')
+      .eq('user_id', user.id).gt('inserted_at', since).order('inserted_at').limit(1000);
+    if (error || !data || !data.length) break;
+    await addPlays(data.map(r => [Number(r.ts), r.ms, r.track, r.artist || '', r.track_id || '', r.img || '', r.aid || '', r.src || 'I']), false);
+    since = data[data.length - 1].inserted_at; LS.set(key, since); got += data.length;
+    if (data.length < 1000) break;
+  }
+  pushPlays([]);
+  if (got && st.tab === 'stats') render();
+}
+async function sbLogin(){
+  if (!getCid()){ toast('The app’s Spotify Client ID is missing from CONFIG.'); return; }
+  const {error} = await sb.auth.signInWithOAuth({provider:'spotify', options:{redirectTo:REDIRECT, scopes:SCOPES}});
+  if (error) toast(error.message);
+}
 
 /* ---------- data: discover ---------- */
 async function buildKnown(){
@@ -618,7 +696,18 @@ function seg(key, opts, cls = ''){
   return `<div class="seg ${cls}" role="group">${opts.map(([v, l]) => `<button data-act="set" data-key="${key}" data-val="${v}" aria-pressed="${String(st[key]) === v}">${l}</button>`).join('')}</div>`;
 }
 function viewSetup(){
-  const cid = LS.get('cid');
+  if (CLOUD){
+    const authErr = st.authErr ? `<p class="err">${esc(st.authErr)}</p>` : '';
+    return `<section class="wrap">
+      <h1 class="page-title">Your music, ranked by you</h1>
+      <p class="lede">Rank your artists, albums and songs, find music you haven\u2019t played, and see what you listen to most.</p>
+      ${authErr}
+      ${user && st.connecting && !st.authErr ? '<p class="muted">Connecting to Spotify\u2026</p>'
+        : user ? `<p class="muted">Signed in. One more step to let Rotation read your listening.</p><div class="actions"><button class="btn primary" data-act="connect">Finish connecting Spotify</button><button class="btn" data-act="signout">Sign out</button></div>`
+        : '<div class="actions"><button class="btn primary" data-act="sblogin">Sign in with Spotify</button></div><p class="note" style="margin-top:14px">Your rankings and history are saved to your account, so they show up on every device.</p>'}
+    </section>`;
+  }
+  const cid = getCid();
   const fileWarn = location.protocol === 'file:' ? `<p class="err">This page is open as a file. Spotify can only send you back to a web address, so put it online first (GitHub Pages works).</p>` : '';
   const authErr = st.authErr ? `<p class="err">${esc(st.authErr)}</p>` : '';
   if (!cid) return `<section class="wrap">
@@ -788,7 +877,7 @@ function renderSheet(){
   </div>`;
 }
 function render(){
-  const connected = !!LS.get('cid') && !!LS.get('tok');
+  const connected = (CLOUD ? !!user : !!getCid()) && !!LS.get('tok');
   $('#nav').hidden = !connected; $('#signout').hidden = !connected;
   if (!connected){ $('#app').innerHTML = viewSetup(); renderSheet(); return; }
   document.querySelectorAll('#nav button').forEach(b => b.dataset.tab === st.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
@@ -814,10 +903,11 @@ document.addEventListener('click', e => {
   else if (a === 'spin') spin();
   else if (a === 'heard' || a === 'nope'){
     const it = st.result && st.result.item; if (!it) return;
-    lists[a].push(it.k); LS.set('lists', lists); remember(it);
+    lists[a].push(it.k); LS.set('lists', lists); remember(it); markDirty();
     toast(a === 'heard' ? 'Got it, skipping that one' : 'Won\u2019t suggest that again'); spin();
   }
   else if (a === 'connect') login();
+  else if (a === 'sblogin') sbLogin();
   else if (a === 'savecid'){
     const v = ($('#cid').value || '').trim();
     if (!/^[0-9a-f]{32}$/i.test(v)){ toast('A Client ID is 32 letters and numbers. Check it and try again.'); return; }
@@ -825,6 +915,16 @@ document.addEventListener('click', e => {
   }
   else if (a === 'resetcid'){ LS.del('cid'); render(); }
   else if (a === 'copy'){ navigator.clipboard?.writeText(REDIRECT).then(() => toast('Copied'), () => toast('Couldn\u2019t copy. Select it instead.')); }
+  else if (a === 'signout' && CLOUD){
+    (async () => {
+      await cloudPush().catch(() => {});
+      await sb.auth.signOut().catch(() => {});
+      ['tok','me','known','upd','upd2','lastPoll','lastLog','trackSince','ranks','meta','lists','dirty','top_short_term','top_medium_term','top_long_term'].forEach(LS.del);
+      ranks = {artist:[], album:[], track:[]}; meta = {}; lists = {heard:[], nope:[]}; PL = null; plLoading = null; st.plReady = false;
+      await IDB.set('plays', []).catch(() => {}); await IDB.set('plq', []).catch(() => {});
+      user = null; st.top = {}; st.upd = null; st.result = null; render(); toast('Signed out. Everything is saved to your account.');
+    })();
+  }
   else if (a === 'signout'){ ['tok','known','upd','upd2','lastPoll','top_short_term','top_medium_term','top_long_term'].forEach(LS.del); st.top = {}; st.upd = null; st.result = null; render(); toast('Disconnected. Your rankings stay saved on this phone.'); }
   else if (a === 'retry-top'){ st.topErr = null; render(); }
   else if (a === 'refresh-upd'){ st.updErr = null; loadUpdates(true); }
@@ -852,7 +952,23 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && st.sheet){ st.sheet = null; renderSheet(); } });
 
-(async () => { try{ await handleCallback(); }catch(e){ st.authErr = e.message; } render(); })();
+(async () => {
+  try{ await handleCallback(); }catch(e){ st.authErr = e.message; }
+  if (CLOUD){
+    const {data} = await sb.auth.getSession(); user = data.session?.user || null;
+    sb.auth.onAuthStateChange((ev, sess) => { const was = user?.id; user = sess?.user || null; if (user && user.id !== was) cloudPull(); });
+    if (user && !LS.get('tok') && !st.authErr){
+      // Spotify already approved this app at sign-in, so this hop comes straight back.
+      let last = 0; try{ last = Number(sessionStorage.getItem('rot_hop')) || 0; }catch{}
+      if (Date.now() - last > 30e3){
+        try{ sessionStorage.setItem('rot_hop', String(Date.now())); }catch{}
+        st.connecting = true; render(); return login();
+      }
+    }
+    if (user) cloudPull();
+  }
+  render();
+})();
 </script>
 </body>
 </html>
