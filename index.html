@@ -269,7 +269,7 @@ nav button[hidden]{display:none}
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v41</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v42</small></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button></span>
 </header>
 <main id="app"></main>
@@ -313,7 +313,7 @@ const CONFIG = {
 const getCid = () => CONFIG.spotifyClientId || LS.get('cid');
 const CLOUD = !!(CONFIG.supabaseUrl && CONFIG.supabaseKey && CONFIG.spotifyClientId && window.supabase);
 const sb = CLOUD ? window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey,
-  {auth:{flowType:'implicit', persistSession:true, autoRefreshToken:true, detectSessionInUrl:true, lock:async (name, wait, fn) => await fn()}}) : null;
+  {auth:{flowType:'implicit', persistSession:true, autoRefreshToken:true, detectSessionInUrl:true, lock:(name, wait, fn) => withLock(name, fn)}}) : null;
 let user = null;
 
 /* ---------- constants & state ---------- */
@@ -385,16 +385,35 @@ async function handleCallback(){
   saveTok(j); LS.del('pkce'); LS.del('oauth_state');
 }
 let refreshing = null;
+// Only one copy of the app (tab or home-screen app) refreshes a sign-in at a time
+async function withLock(name, fn){
+  if (!navigator.locks) return await fn();
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 8000);
+  try{ return await navigator.locks.request(name, {signal:ctl.signal}, async () => { clearTimeout(tm); return await fn(); }); }
+  catch(e){ if (e?.name === 'AbortError') return await fn(); throw e; }
+}
 async function getToken(){
   const t = LS.get('tok'); if (!t) return null;
   if (Date.now() < t.exp) return t.access;
   if (!t.refresh) return null;
-  if (!refreshing) refreshing = (async () => {
-    const r = await fetch('https://accounts.spotify.com/api/token', {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'},
-      body:new URLSearchParams({grant_type:'refresh_token', refresh_token:t.refresh, client_id:getCid()})});
-    if (!r.ok){ LS.del('tok'); return null; }
-    const j = await r.json(); saveTok(j); return j.access_token;
-  })().finally(() => { refreshing = null; });
+  if (!refreshing) refreshing = withLock('rot-spotify-refresh', async () => {
+    for (let attempt = 0; attempt < 4; attempt++){
+      const cur = LS.get('tok'); if (!cur) return null;
+      if (Date.now() < cur.exp) return cur.access;   // another copy of the app already refreshed it
+      let r;
+      try{ r = await fetch('https://accounts.spotify.com/api/token', {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'},
+        body:new URLSearchParams({grant_type:'refresh_token', refresh_token:cur.refresh, client_id:getCid()})}); }
+      catch{ await sleep(1500 * (attempt + 1)); continue; }   // no signal yet (e.g. phone just woke up)
+      if (r.ok){ const j = await r.json(); saveTok(j); return j.access_token; }
+      const j = await r.json().catch(() => ({}));
+      if (j.error === 'invalid_grant'){
+        const again = LS.get('tok'); if (again && again.refresh !== cur.refresh) continue;   // replaced meanwhile, use the new one
+        LS.del('tok'); return null;
+      }
+      await sleep(1500 * (attempt + 1));
+    }
+    return null;   // keep the saved sign-in and try again later
+  }).finally(() => { refreshing = null; });
   return refreshing;
 }
 // Spotify keeps lowering per-request limits without notice, so learn each endpoint's cap and remember it.
@@ -423,7 +442,7 @@ async function api(path, retry = true, tries = 0){
   const cap = LIMIT_CAP[epKey(path)];
   if (cap) path = path.replace(/([?&])limit=(\d+)/, (all, sep, n) => `${sep}limit=${Math.min(Number(n), cap)}`);
   const tk = await getToken();
-  if (!tk){ render(); throw new Error('Your Spotify session ended. Connect again.'); }
+  if (!tk){ if (LS.get('tok')) throw new Error('Couldn\u2019t reach Spotify. Check your connection and try again.'); render(); throw new Error('Your Spotify session ended. Connect again.'); }
   await slot();
   let r;
   try{ r = await fetch(API + path, {headers:{Authorization:'Bearer ' + tk}}); }
@@ -437,7 +456,7 @@ async function api(path, retry = true, tries = 0){
     if (tries < 2 && secs <= 30){ await sleep(secs * 1000); return api(path, retry, tries + 1); }
     throw new Error('Spotify is limiting requests right now. Wait a minute and try again.');
   }
-  if (r.status === 401){ if (retry){ const t = LS.get('tok'); if (t){ t.exp = 0; LS.set('tok', t); } return api(path, false, tries); } LS.del('tok'); render(); throw new Error('Your Spotify session ended. Connect again.'); }
+  if (r.status === 401){ if (retry){ const t = LS.get('tok'); if (t){ t.exp = 0; LS.set('tok', t); } return api(path, false, tries); } throw new Error('Spotify didn\u2019t accept the request. Try again in a moment.'); }
   if (r.status === 403) throw new Error('Spotify refused ' + ep + '. In your Spotify developer app, add your account under User Management.');
   if (r.status === 400){
     const body = await r.json().catch(() => ({}));
@@ -732,6 +751,20 @@ async function loadSyncStatus(){
   const {data, error} = await sb.from('spotify_tokens').select('last_run,last_error,last_added').eq('user_id', user.id).maybeSingle();
   st.sync = error ? null : (data || {none:true});
   if (st.tab === 'stats') render();
+}
+// Restore the account sign-in, waiting out a slow or missing connection instead of signing out
+const SB_KEY = CLOUD ? 'sb-' + new URL(CONFIG.supabaseUrl).hostname.split('.')[0] + '-auth-token' : '';
+async function restoreSession(){
+  for (let i = 0; i < 2; i++){
+    let data, error;
+    try{ ({data, error} = await within(sb.auth.getSession(), 8000)); }catch(e){ error = e; }
+    if (data?.session){ saveSyncToken(data.session); return data.session; }
+    if (!error) return null;   // genuinely signed out
+    if (i === 0) await sleep(1200);
+  }
+  // Still no connection: keep using the saved sign-in; it refreshes once the connection is back
+  try{ const saved = JSON.parse(localStorage.getItem(SB_KEY) || 'null'); if (saved?.user) return {user:saved.user}; }catch{}
+  return null;
 }
 async function sbLogin(){
   if (!getCid()){ toast('The app’s Spotify Client ID is missing from CONFIG.'); return; }
@@ -2984,8 +3017,12 @@ window.addEventListener('focus', checkForUpdate);
 (async () => {
   try{ await handleCallback(); }catch(e){ st.authErr = e.message; }
   if (CLOUD){
-    const {data} = await sb.auth.getSession(); user = data.session?.user || null; saveSyncToken(data.session);
-    sb.auth.onAuthStateChange((ev, sess) => { const was = user?.id; user = sess?.user || null; setTimeout(() => { saveSyncToken(sess); if (user && user.id !== was) cloudPull(); }, 0); });
+    user = (await restoreSession())?.user || null;
+    sb.auth.onAuthStateChange((ev, sess) => {
+      const was = user?.id;
+      if (sess?.user) user = sess.user; else if (ev === 'SIGNED_OUT') user = null;
+      setTimeout(() => { saveSyncToken(sess); if (user && user.id !== was) cloudPull(); if ((user?.id || null) !== (was || null)) render(); }, 0);
+    });
     if (user && !LS.get('tok') && !st.authErr){
       // Spotify already approved this app at sign-in, so this hop comes straight back.
       let last = 0; try{ last = Number(sessionStorage.getItem('rot_hop')) || 0; }catch{}
