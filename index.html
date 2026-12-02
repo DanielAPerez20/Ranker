@@ -183,11 +183,24 @@ nav button[aria-current=page]{color:var(--accent)}
 .track{position:relative;height:10px;border-radius:999px;background:var(--line)}
 .fill{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:var(--accent)}
 .was{position:absolute;top:-4px;width:3px;height:18px;margin-left:-1.5px;border-radius:2px;background:var(--ink);opacity:.55}
+.ihead a{text-decoration:none;color:inherit}
+.ihead{display:grid;grid-template-columns:84px minmax(0,1fr);gap:16px;align-items:center}
+.ihead .art{width:84px;height:84px}
+.iname{font-size:24px;letter-spacing:-.02em;margin:2px 0}
+.tierchip{display:inline-grid;place-items:center;min-width:24px;height:22px;border-radius:6px;padding:0 6px;color:#fff;font:800 13px "Bricolage Grotesque",sans-serif;vertical-align:1px}
+.igrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0 0}
+.stat{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.stat b{display:block;font:800 20px "Bricolage Grotesque",sans-serif}
+.stat span{font-size:12px;color:var(--muted)}
+.mini{list-style:none;padding:0;margin:4px 0 0}
+.mini li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.radarbtn{display:block;border:0;background:none;padding:0;margin:0 auto;cursor:pointer;width:100%;max-width:240px}
+.vlink{cursor:pointer;display:inline-flex;align-items:center;font:inherit;font-size:12px;font-weight:600}
 </style>
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v19</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v20</small></span>
   <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button>
 </header>
 <main id="app"></main>
@@ -246,7 +259,7 @@ const TW = {S:5, A:4, B:3, C:2, D:0};
 const NOUN = {artist:'artist', album:'album', track:'song'};
 const st = { tab: LS.get('tab','top'), topType:'artist', range:'medium_term', rankType:'artist', disc:['track','album','artist'].includes(LS.get('disc')) ? LS.get('disc') : 'track', genres:LS.get('genres', []), moreGenres:false, days:'7',
   top:{}, topBusy:false, topErr:null, busy:false, err:null, result:null, upd:LS.get('upd2',null), updBusy:false, updErr:null,
-  sheet:null, search:null, q:'', vibeOpen:LS.get('vibeOpen', null), vtab:'songs', vsug:{}, snd:null, sndEdit:false, vedit:null, vpick:null, vmsg:null, vsaving:false, rankGenres:LS.get('rankGenres', []), moreRankGenres:false, newKind:'song', newDays:'7', statRange:'7', sortBy:LS.get('sortBy','hours'), statSort:LS.get('statSort','hours'), plReady:false, polling:false, importMsg:null, resolving:false };
+  sheet:null, search:null, q:'', vibeOpen:LS.get('vibeOpen', null), vtab:'songs', vsug:{}, snd:null, sndEdit:false, info:null, infoRank:false, vedit:null, vpick:null, vmsg:null, vsaving:false, rankGenres:LS.get('rankGenres', []), moreRankGenres:false, newKind:'song', newDays:'7', statRange:'7', sortBy:LS.get('sortBy','hours'), statSort:LS.get('statSort','hours'), plReady:false, polling:false, importMsg:null, resolving:false };
 let meta = LS.get('meta', {});
 let ranks = LS.get('ranks', {artist:[], album:[], track:[]});
 let lists = LS.get('lists', {heard:[], nope:[]});
@@ -1103,8 +1116,8 @@ function art(it, cls = ''){
 function row(it, pos, extra, extra2){
   seen[it.k] = it; const t = tierOf(it.k);
   return `<li class="row ${pos ? '' : 'nopos'}">${pos ? `<span class="pos">${pos}</span>` : ''}${art(it)}
-    <div><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.sub)}</div>${extra ? `<div class="sub">${esc(extra)}</div>` : ''}${extra2 ? `<div class="sub">${esc(extra2)}</div>` : ''}</div>
-    <button class="tierbtn" ${t ? `data-t="${t}"` : ''} data-act="open" data-k="${esc(it.k)}" aria-label="${t ? 'Ranked ' + t + ', change rank for' : 'Rank'} ${esc(it.name)}">${t || '+'}</button></li>`;
+    <button class="songbtn" data-act="info" data-k="${esc(it.k)}"><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.sub)}</div>${extra ? `<div class="sub">${esc(extra)}</div>` : ''}${extra2 ? `<div class="sub">${esc(extra2)}</div>` : ''}</button>
+    <button class="tierbtn" ${t ? `data-t="${t}"` : ''} data-act="info" data-rank="1" data-k="${esc(it.k)}" aria-label="${t ? 'Ranked ' + t + ', change rank for' : 'Rank'} ${esc(it.name)}">${t || '+'}</button></li>`;
 }
 function seg(key, opts, cls = ''){
   return `<div class="seg ${cls}" role="group">${opts.map(([v, l]) => `<button data-act="set" data-key="${key}" data-val="${v}" aria-pressed="${String(st[key]) === v}">${l}</button>`).join('')}</div>`;
@@ -1172,7 +1185,7 @@ function topRow(it, pos, ms, extra){
   seen[it.k] = it;
   const h = ms == null ? '' : ms < 60000 ? '—' : fmtDur(ms);
   return `<li class="row"><span class="pos">${pos}</span>${art(it)}
-    <div><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.sub)}</div>${extra ? `<div class="sub">${esc(extra)}</div>` : ''}</div>
+    <button class="songbtn" data-act="info" data-k="${esc(it.k)}"><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.sub)}</div>${extra ? `<div class="sub">${esc(extra)}</div>` : ''}</button>
     <span class="rt"><span class="hrs">${h}${h && h !== '—' ? '<small>listened</small>' : ''}</span>${it.type === 'track' && it.id ? `<button class="vbtn" data-act="vpick" data-k="${esc(it.k)}" aria-label="Add ${esc(it.name)} to a vibe">＋</button>` : ''}</span></li>`;
 }
 function viewTop(){
@@ -1245,7 +1258,7 @@ function viewRank(){
     const inTier = arr.filter(r => r.t === t).map(r => meta[r.k]).filter(Boolean);
     const its = inTier.filter(keep), hidden = inTier.length - its.length;
     return `<div class="tier"><div class="lab t-${t}" data-act="addto" data-t="${t}" role="button" aria-label="Add to tier ${t}">${t}</div><div class="cells" data-act="addto" data-t="${t}">${its.length
-      ? its.map(it => { seen[it.k] = it; return `<button class="cell" data-act="open" data-k="${esc(it.k)}" aria-label="${esc(it.name)}, tier ${t}">${art(it)}<span>${esc(it.name)}</span></button>`; }).join('')
+      ? its.map(it => { seen[it.k] = it; return `<button class="cell" data-act="info" data-k="${esc(it.k)}" aria-label="${esc(it.name)}, tier ${t}">${art(it)}<span>${esc(it.name)}</span></button>`; }).join('')
       : `<span class="empty-cell">${hidden ? 'None in this genre' : 'Tap to add'}</span>`}</div></div>`;
   }).join('');
   return `<section class="wrap">
@@ -1280,11 +1293,11 @@ function viewDisc(){
       <span class="label ${img && !st.busy ? 'img' : ''}" style="${img && !st.busy ? `background-image:url(${esc(img)})` : ''}">${img && !st.busy ? '' : (st.busy ? '' : 'Spin')}</span></button></div>
     ${st.err ? `<p class="err">${esc(st.err)}</p>` : ''}
     ${r && !st.busy ? `<div class="result">
-      <p class="kind">${kind}</p><h2>${esc(r.item.name)}</h2><div class="sub">${esc(r.item.sub)}</div>
+      <p class="kind">${kind}</p><button class="songbtn" data-act="info" data-k="${esc(r.item.k)}"><h2>${esc(r.item.name)}</h2><div class="sub">${esc(r.item.sub)}</div></button>
       <p class="why">${esc(r.why)}</p>
       <div class="actions">
         ${r.item.url ? `<a class="btn primary" href="${esc(r.item.url)}" target="_blank" rel="noopener">Play on Spotify</a>` : ''}
-        <button class="btn" data-act="open" data-k="${esc(r.item.k)}">Rank it</button>
+        <button class="btn" data-act="info" data-rank="1" data-k="${esc(r.item.k)}">Rank it</button>
         ${r.item.type === 'track' ? `<button class="btn" data-act="vpick" data-k="${esc(r.item.k)}">Add to vibe</button>` : ''}
         <button class="btn" data-act="heard">I’ve heard it</button>
         <button class="btn" data-act="nope">Not for me</button>
@@ -1442,6 +1455,7 @@ function openAdd(t){
 }
 function renderSheet(){
   if (st.vedit || st.vpick || st.snd){ const el = $('#sheet'); el.hidden = false; el.innerHTML = st.vedit ? vibeEditSheet() : st.snd ? soundSheet() : vibePickSheet(); if (!el.innerHTML){ el.hidden = true; } return; }
+  if (st.info){ const el = $('#sheet'); el.innerHTML = infoSheet(); el.hidden = !el.innerHTML; return; }
   if (st.add){
     const el = $('#sheet'), a = st.add; el.hidden = false;
     el.innerHTML = `<div class="scrim" data-act="add-close"></div>
@@ -1492,7 +1506,7 @@ function viewVibes(){
 function sugRow(c){
   seen[c.k] = c;
   return `<li class="srow">${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener" aria-label="Play ${esc(c.name)}">${art(c)}</a>` : art(c)}
-    <div><div class="name">${esc(c.name)}</div><div class="sub">${esc(c.sub)}</div>${c.why ? `<div class="why2">${esc(c.why)}</div>` : ''}
+    <div><button class="songbtn" data-act="info" data-k="${esc(c.k)}"><div class="name">${esc(c.name)}</div><div class="sub">${esc(c.sub)}</div>${c.why ? `<div class="why2">${esc(c.why)}</div>` : ''}</button>
     <div class="actions"><button class="btn small primary" data-act="v-sug-add" data-k="${esc(c.k)}">Add</button><button class="btn small" data-act="v-sug-no" data-k="${esc(c.k)}">Not this vibe</button></div></div></li>`;
 }
 let vfeatBusy = false;
@@ -1511,9 +1525,9 @@ function viewVibe(v){
     vfeatBusy = true; fetchFeatures(ids).catch(() => {}).finally(() => { vfeatBusy = false; if (st.tab === 'vibes') render(); });
   }
   const songs = v.songs.length ? `<ul class="list">${v.songs.map(s => { seen[s.k] = s; const snd = songSound(s); return `<li class="row nopos">${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener" aria-label="Play ${esc(s.name)}">${art(s)}</a>` : art(s)}
-      <button class="songbtn" data-act="snd" data-k="${esc(s.k)}" aria-label="See the sound of ${esc(s.name)}"><div class="name">${esc(s.name)}</div><div class="sub">${esc(s.sub)}</div>${snd ? `<div class="why2">${esc(snd)}</div>` : ''}</button>
+      <button class="songbtn" data-act="info" data-k="${esc(s.k)}" aria-label="More about ${esc(s.name)}"><div class="name">${esc(s.name)}</div><div class="sub">${esc(s.sub)}</div>${snd ? `<div class="why2">${esc(snd)}</div>` : ''}</button>
       <button class="xbtn" data-act="v-rm" data-k="${esc(s.k)}" aria-label="Remove ${esc(s.name)} from ${esc(v.name)}">×</button></li>`; }).join('')}</ul>
-      <p class="note" style="margin-top:8px">Tap a song to check its sound and fix it if it’s wrong.</p>`
+      <p class="note" style="margin-top:8px">Tap a song to see everything about it, including its sound, which you can fix if it’s wrong.</p>`
     : `<p class="muted">No songs yet. Tap Add songs, or use the ＋ button on any song in Top or Stats.</p>`;
   let sug;
   if (v.songs.length < 3) sug = `<p class="muted">Add at least 3 songs so Rotation can learn what this vibe sounds like.</p>`;
@@ -1587,7 +1601,7 @@ function soundSheet(){
       ${head}${src}
       ${x ? `${words.length ? `<div class="vchips" style="justify-content:center;margin-top:12px">${words.map(w => `<span class="vchip">${esc(w)}</span>`).join('')}</div>` : ''}
         ${radarSVG(cur, edited ? base : null)}${soundBars(cur, edited ? base : null)}` : ''}
-      <div class="sh-row">${reset}<button class="btn" data-act="close">Close</button></div>
+      <div class="sh-row">${reset}<button class="btn" data-act="close">${st.info ? 'Back' : 'Close'}</button></div>
     </div>`;
   }
   return `<div class="scrim" data-act="close"></div>
@@ -1628,7 +1642,64 @@ function vibePickSheet(){
     ${vibesTree().map(([v, d]) => { const on = inVibe(v, it); return `<button class="vtoggle" data-act="vpick-toggle" data-id="${esc(v.id)}" style="padding-left:${Math.min(d, 3) * 18}px">
       <span class="vdot" style="background:${esc(v.color)}"></span><span class="name">${esc(v.name)}</span><span class="check ${on ? 'on' : ''}">${on ? '✓' : ''}</span></button>`; }).join('') || '<p class="muted">No vibes yet. Make your first one below.</p>'}
     <div class="field" style="margin-top:14px"><input id="vpname" placeholder="New vibe name" maxlength="40" autocomplete="off" aria-label="New vibe name"><button class="btn" data-act="vpick-new">Create</button></div>
-    <div class="sh-row"><button class="btn primary" data-act="close">Done</button></div>
+    <div class="sh-row"><button class="btn primary" data-act="close">${st.info ? 'Back' : 'Done'}</button></div>
+  </div>`;
+}
+function playStats(it){
+  if (!PL) return null;
+  const n = norm(it.name), a = norm(firstArtist(it)), m30 = Date.now() - 30 * 864e5;
+  const r = {ms:0, plays:0, last:0, first:0, month:0, songs:new Map()};
+  if (it.type === 'album') return null;
+  for (const p of PL){
+    const hit = it.type === 'track' ? ((it.id && p[4] === it.id) || (norm(p[2]) === n && norm(String(p[3]).split(', ')[0]) === a))
+      : String(p[3]).split(', ').some(x => norm(x) === n);
+    if (!hit) continue;
+    r.ms += p[1]; if (p[1] >= 30000) r.plays++;
+    if (p[0] > r.last) r.last = p[0]; if (!r.first || p[0] < r.first) r.first = p[0]; if (p[0] >= m30) r.month += p[1];
+    if (it.type === 'artist' && p[1] >= 30000){ const e = r.songs.get(p[2]) || {name:p[2], c:0}; e.c++; r.songs.set(p[2], e); }
+  }
+  return r;
+}
+let infoBusy = '';
+function infoSheet(){
+  const it = itemOf(st.info); if (!it) return '';
+  const isT = it.type === 'track', t = tierOf(it.k);
+  if (!st.plReady) loadPlays().then(renderSheet);
+  if (infoBusy !== it.k){
+    infoBusy = it.k;
+    const jobs = [];
+    if (isT && it.id) jobs.push(fetchFeatures([it.id]));
+    if (it.type !== 'album' && !itemGenres(it).length) jobs.push(fillGenres([it]));
+    if (jobs.length) Promise.all(jobs).catch(() => {}).finally(() => { if (st.info === it.k) renderSheet(); });
+  }
+  const ps = playStats(it), g = itemGenres(it), inV = isT ? vibes().filter(v => inVibe(v, it)) : [], x = isT ? featOf(it.id) : null;
+  const kind = {track:'Song', album:'Album', artist:'Artist'}[it.type];
+  const stat = (big, small) => `<div class="stat"><b>${big}</b><span>${small}</span></div>`;
+  const stats = ps && ps.plays ? `<div class="igrid">
+      ${stat(fmtDur(ps.ms), 'listened in total')}${stat(ps.month >= 60000 ? fmtDur(ps.month) : '—', 'in the past month')}
+      ${stat(ps.plays.toLocaleString(), 'plays')}${stat(ago(new Date(ps.last).toISOString()), 'last played')}</div>`
+    : ps ? '<p class="note" style="margin:10px 0 0">No plays counted yet.</p>' : '';
+  const topSongs = it.type === 'artist' && ps && ps.songs.size ? `<div class="grp">Your most played</div><ol class="mini">${[...ps.songs.values()].sort((a, b) => b.c - a.c).slice(0, 5).map(e => `<li><span>${esc(e.name)}</span><span class="muted">${e.c} plays</span></li>`).join('')}</ol>` : '';
+  const rankBox = st.infoRank ? `<div class="grp">Rank this ${kind.toLowerCase()}</div>
+      <div class="tierpick">${TIERS.map(tt => `<button class="tp t-${tt}" data-act="ipick" data-t="${tt}" aria-pressed="${t === tt}">${tt}</button>`).join('')}</div>
+      ${t ? `<div class="sh-row" style="margin-top:0"><button class="btn small" data-act="imove" data-dir="-1">Move up in ${t}</button><button class="btn small" data-act="imove" data-dir="1">Move down</button><button class="btn small" data-act="iunrank">Remove ranking</button></div>` : ''}` : '';
+  return `<div class="scrim" data-act="close"></div>
+  <div class="panel" role="dialog" aria-modal="true" aria-label="${esc(it.name)}">
+    <div class="ihead">${it.url ? `<a href="${esc(it.url)}" target="_blank" rel="noopener" aria-label="Play ${esc(it.name)}">${art(it)}</a>` : art(it)}
+      <div style="min-width:0"><div class="kind" style="margin:0">${kind}${t ? ` · <span class="tierchip t-${t}">${t}</span>` : ''}</div><h2 class="iname">${esc(it.name)}</h2><div class="sub">${esc(it.sub)}</div></div></div>
+    <div class="actions" style="margin:14px 0 4px">
+      ${it.url ? `<a class="btn primary small" href="${esc(it.url)}" target="_blank" rel="noopener">Play on Spotify</a>` : ''}
+      ${it.id || it.type !== 'track' ? `<button class="btn small" data-act="info-rank" aria-expanded="${!!st.infoRank}">${t ? 'Ranked ' + t + ' · change' : 'Rank'}</button>` : ''}
+      ${isT && it.id ? '<button class="btn small" data-act="vpick" data-k="' + esc(it.k) + '">Add to vibe</button><button class="btn small" data-act="snd" data-k="' + esc(it.k) + '">Sound</button>' : ''}
+    </div>
+    ${rankBox}
+    ${stats}
+    ${inV.length ? `<div class="grp">In your vibes</div><div class="vchips">${inV.map(v => `<button class="vchip vlink" data-act="info-vibe" data-id="${esc(v.id)}"><span class="vdot" style="background:${esc(v.color)};width:8px;height:8px;margin-right:5px"></span>${esc(v.name)}</button>`).join('')}</div>` : ''}
+    ${x ? `<div class="grp">Sound</div>${soundWords(x).length ? `<div class="vchips">${soundWords(x).map(w => `<span class="vchip">${esc(w)}</span>`).join('')}${x.edited ? '<span class="vchip">Edited</span>' : ''}</div>` : ''}
+      <button class="radarbtn" data-act="snd" data-k="${esc(it.k)}" aria-label="See the full sound breakdown">${radarSVG(x, null)}</button>` : ''}
+    ${g.length ? `<div class="grp">Genres</div><div class="vchips">${g.slice(0, 6).map(x => `<span class="vchip">${esc(titleCase(x))}</span>`).join('')}</div>` : ''}
+    ${topSongs}
+    <div class="sh-row" style="margin-top:18px"><button class="btn" data-act="close">Close</button></div>
   </div>`;
 }
 function render(){
@@ -1664,7 +1735,14 @@ document.addEventListener('click', e => {
     st.add.q = ''; st.add.remote = []; const inp = $('#addq'); if (inp){ inp.value = ''; inp.focus(); }
     renderAddResults(); render();
   }
-  else if (a === 'close'){ st.sheet = null; st.vedit = null; st.vpick = null; st.snd = null; renderSheet(); }
+  else if (a === 'close' && st.info && (st.snd || st.vpick)){ st.snd = null; st.vpick = null; st.sndEdit = false; renderSheet(); }
+  else if (a === 'close'){ st.sheet = null; st.vedit = null; st.vpick = null; st.snd = null; st.info = null; st.infoRank = false; renderSheet(); }
+  else if (a === 'info'){ st.add = null; st.sheet = null; st.vpick = null; st.snd = null; st.info = b.dataset.k; st.infoRank = !!b.dataset.rank; infoBusy = ''; renderSheet(); }
+  else if (a === 'info-rank'){ st.infoRank = !st.infoRank; renderSheet(); }
+  else if (a === 'ipick'){ const it = itemOf(st.info); if (it){ setTier(it, b.dataset.t); toast(`Ranked ${b.dataset.t}`); render(); } }
+  else if (a === 'iunrank'){ const it = itemOf(st.info); if (it){ setTier(it, null); toast('Ranking removed'); render(); } }
+  else if (a === 'imove'){ moveInTier(st.info, Number(b.dataset.dir)); render(); }
+  else if (a === 'info-vibe'){ st.info = null; st.tab = 'vibes'; LS.set('tab', 'vibes'); st.vibeOpen = b.dataset.id; LS.set('vibeOpen', b.dataset.id); render(); window.scrollTo(0, 0); }
   else if (a === 'snd'){ st.snd = b.dataset.k; st.sndEdit = false; renderSheet(); }
   else if (a === 'snd-toggle'){ st.sndEdit = !st.sndEdit; renderSheet(); }
   else if (a === 'snd-save'){
@@ -1679,6 +1757,7 @@ document.addEventListener('click', e => {
   }
   else if (a === 'snd-reset'){ const it = itemOf(st.snd); if (it?.id){ delete soundEdits()[it.id]; LS.set('lists', lists); markDirty(); Object.keys(st.vsug).forEach(id => delete st.vsug[id]); } st.sndEdit = false; render(); toast('Reset to the original sound'); }
   else if (a === 'vpick'){ st.add = null; st.sheet = null; st.vpick = b.dataset.k; renderSheet(); }
+  else if (a === 'vpick-back'){ st.vpick = null; renderSheet(); }
   else if (a === 'vpick-toggle'){ const v = vibeById(b.dataset.id), it = itemOf(st.vpick); if (v && it){ setInVibe(v, it, !inVibe(v, it)); renderSheet(); if (st.tab === 'vibes') render(); } }
   else if (a === 'vpick-new'){ const name = ($('#vpname')?.value || '').trim(); if (!name){ toast('Type a name first.'); return; }
     const v = {id:'v' + Date.now().toString(36) + rint(1e6).toString(36), name, color:VCOLORS[vibes().length % VCOLORS.length], parent:null, songs:[], nope:[], summary:[]};
@@ -1779,7 +1858,7 @@ document.addEventListener('change', async e => {
   }catch(err){ st.importMsg = {text:err.message, err:true}; }
   render();
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && (st.sheet || st.add || st.vedit || st.vpick || st.snd)){ st.sheet = null; st.add = null; st.vedit = null; st.vpick = null; st.snd = null; render(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && (st.sheet || st.add || st.vedit || st.vpick || st.snd || st.info)){ if (st.info && (st.snd || st.vpick)){ st.snd = null; st.vpick = null; } else { st.sheet = null; st.add = null; st.vedit = null; st.vpick = null; st.snd = null; st.info = null; } render(); } });
 
 (async () => {
   try{ await handleCallback(); }catch(e){ st.authErr = e.message; }
