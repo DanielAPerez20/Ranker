@@ -196,11 +196,13 @@ nav button[aria-current=page]{color:var(--accent)}
 .mini li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
 .radarbtn{display:block;border:0;background:none;padding:0;margin:0 auto;cursor:pointer;width:100%;max-width:240px}
 .vlink{cursor:pointer;display:inline-flex;align-items:center;font:inherit;font-size:12px;font-weight:600}
+.cov{display:flex;height:12px;border-radius:999px;overflow:hidden;background:var(--line)}
+.cov span{display:block;height:100%}
 </style>
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v23</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v24</small></span>
   <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button>
 </header>
 <main id="app"></main>
@@ -1024,37 +1026,59 @@ async function analyzeAudio(buf){
   const valence = clamp01(0.45 * clamp01((centroid - 1300) / 2200) + 0.35 * energy + 0.2 * (bestBpm > 110 ? 1 : 0.3));
   return {energy:+energy.toFixed(3), danceability:+danceability.toFixed(3), acousticness:+acousticness.toFixed(3), valence:+valence.toFixed(3), tempo:Math.round(bestBpm), speechiness:null};
 }
-let DZTRIED = null;
+let DZTRIED = null, SNDSTAT = null;
+async function sndStat(){ if (!SNDSTAT){ try{ SNDSTAT = (await IDB.get('sndstat')) || {}; }catch{ SNDSTAT = {}; } } return SNDSTAT; }
+async function getPreview(url){
+  let buf;
+  try{ const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 15000); const a = await fetch(url, {signal:ctl.signal}); if (a.ok) buf = await a.arrayBuffer(); clearTimeout(tm); }catch{}
+  if (!buf){ try{ const {data} = await sb.functions.invoke('vibe-data', {body:{src:'preview', url}}); if (data instanceof Blob) buf = await data.arrayBuffer(); }catch{} }
+  return buf || null;
+}
 async function fillMissingSound(items, max = 12){
   if (!CLOUD) return;
-  const F = await featCache();
+  const F = await featCache(), S = await sndStat();
   if (!DZTRIED){ try{ DZTRIED = new Set((await IDB.get('dztried')) || []); }catch{ DZTRIED = new Set(); } }
   const need = items.filter(s => s?.id && F[s.id] === null && !soundEdits()[s.id] && !DZTRIED.has(s.id)).slice(0, max);
   if (!need.length) return;
+  const ask = async (src, chunk) => {
+    const {data, error} = await sb.functions.invoke('vibe-data', {body:{src, items:chunk.map(s => ({artist:firstArtist(s), track:s.name}))}});
+    if (error || data?.error) throw new Error(error?.message || data.error);
+    return data?.results || [];
+  };
   for (let i = 0; i < need.length; i += 10){
     const chunk = need.slice(i, i + 10);
-    let res;
-    try{ const {data, error} = await sb.functions.invoke('vibe-data', {body:{src:'deezer', items:chunk.map(s => ({artist:firstArtist(s), track:s.name}))}});
-      if (error){ st.vibeDataMissing = true; return; } res = data?.results || []; }
-    catch{ st.vibeDataMissing = true; return; }
+    let dz = [], ap = [];
+    try{ dz = await ask('deezer', chunk); }
+    catch{ st.vibeDataMissing = true; chunk.forEach(s => { S[s.id] = {...(S[s.id] || {}), recco:'none', deezer:'off'}; }); break; }
+    const noPreview = chunk.filter((s, j) => !dz[j]?.preview);
+    if (noPreview.length){ try{ const r = await ask('itunes', noPreview); noPreview.forEach((s, j) => { ap[chunk.indexOf(s)] = r[j]; }); }catch{ noPreview.forEach(s => { S[s.id] = {...(S[s.id] || {}), itunes:'off'}; }); } }
     for (let j = 0; j < chunk.length; j++){
-      const s = chunk[j], r = res[j]; DZTRIED.add(s.id);
-      if (!r) continue;
+      const s = chunk[j], d = dz[j], a = ap[j];
+      const stat = S[s.id] = {...(S[s.id] || {}), recco:'none', deezer:d ? (d.preview ? 'found' : 'no preview') : 'not found', at:Date.now()};
+      if (!d?.preview && stat.itunes !== 'off') stat.itunes = a ? (a.preview ? 'found' : 'no preview') : 'not found';
+      const url = d?.preview || a?.preview;
       let est = null;
-      if (r.preview){
-        try{
-          let buf;
-          try{ const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 15000); const a = await fetch(r.preview, {signal:ctl.signal}); if (a.ok) buf = await a.arrayBuffer(); clearTimeout(tm); }catch{}
-          if (!buf){ const {data} = await sb.functions.invoke('vibe-data', {body:{src:'preview', url:r.preview}}); if (data instanceof Blob) buf = await data.arrayBuffer(); }
-          if (buf) est = await analyzeAudio(buf);
-        }catch(e){ console.warn('preview analysis failed', e); }
-      }
-      if (est) F[s.id] = {...est, tempo:r.bpm > 0 ? r.bpm : est.tempo, src:'preview'};
-      else if (r.bpm > 0) F[s.id] = {energy:null, valence:null, danceability:null, acousticness:null, speechiness:null, tempo:r.bpm, src:'deezer'};
+      if (url){ const buf = await getPreview(url); if (buf){ try{ est = await analyzeAudio(buf); }catch(e){ console.warn(e); } } stat.preview = est ? 'analyzed' : 'failed'; }
+      if (est) F[s.id] = {...est, tempo:d?.bpm > 0 ? d.bpm : est.tempo, src:'preview', via:d?.preview ? 'Deezer' : 'Apple'};
+      else if (d?.bpm > 0) F[s.id] = {energy:null, valence:null, danceability:null, acousticness:null, speechiness:null, tempo:d.bpm, src:'deezer'};
+      DZTRIED.add(s.id);
     }
   }
-  IDB.set('dztried', [...DZTRIED]).catch(() => {});
+  IDB.set('dztried', [...DZTRIED]).catch(() => {}); IDB.set('sndstat', S).catch(() => {});
   saveCaches();
+}
+async function retrySound(it){
+  const F = await featCache(), S = await sndStat();
+  if (!DZTRIED){ try{ DZTRIED = new Set((await IDB.get('dztried')) || []); }catch{ DZTRIED = new Set(); } }
+  DZTRIED.delete(it.id); delete S[it.id]; st.vibeDataMissing = false;
+  if (F[it.id] === undefined) await fetchFeatures([it.id]);
+  if (F[it.id] && F[it.id].src) F[it.id] = null;
+  await fillMissingSound([it], 1);
+}
+function soundCoverage(){
+  const c = {recco:0, preview:0, deezer:0, none:0};
+  Object.values(FEAT || {}).forEach(x => { if (x === null) c.none++; else if (x.src === 'preview') c.preview++; else if (x.src === 'deezer') c.deezer++; else c.recco++; });
+  return c;
 }
 
 /* ---------- what a vibe sounds like, and what else fits it ---------- */
@@ -1782,6 +1806,22 @@ function vibesTree(){
   return out;
 }
 function vchips(v){ return (v.summary || []).length ? `<div class="vchips">${v.summary.map(w => `<span class="vchip">${esc(w)}</span>`).join('')}</div>` : ''; }
+function coverageCard(){
+  if (!FEAT){ featCache().then(() => { if (st.tab === 'vibes') render(); }); return ''; }
+  const c = soundCoverage(), total = c.recco + c.preview + c.deezer + c.none;
+  if (!total) return '';
+  const pct = x => Math.round(x / total * 100) + '%';
+  const bar = (x, color) => x ? `<span style="width:${(x / total * 100).toFixed(1)}%;background:${color}"></span>` : '';
+  return `<div class="card"><h2>Sound data</h2>
+    <p class="muted" style="margin:0 0 10px">For the ${total.toLocaleString()} songs Rotation has checked so far.</p>
+    <div class="cov">${bar(c.recco, 'var(--accent)')}${bar(c.preview, 'var(--B)')}${bar(c.deezer, 'var(--S)')}</div>
+    <ol class="mini" style="margin-top:10px">
+      <li><span><span class="vdot" style="background:var(--accent);width:9px;height:9px"></span> From ReccoBeats</span><span class="muted">${c.recco.toLocaleString()} · ${pct(c.recco)}</span></li>
+      <li><span><span class="vdot" style="background:var(--B);width:9px;height:9px"></span> Estimated from a preview (Deezer or Apple)</span><span class="muted">${c.preview.toLocaleString()} · ${pct(c.preview)}</span></li>
+      <li><span><span class="vdot" style="background:var(--S);width:9px;height:9px"></span> Tempo only (Deezer)</span><span class="muted">${c.deezer.toLocaleString()} · ${pct(c.deezer)}</span></li>
+      <li><span><span class="vdot" style="background:var(--line);width:9px;height:9px"></span> Still missing</span><span class="muted">${c.none.toLocaleString()} · ${pct(c.none)}</span></li>
+    </ol>${c.none && st.vibeDataMissing ? '<p class="note" style="margin:10px 0 0">Deezer and Apple aren’t reachable yet. Deploy the latest vibe-data function in Supabase to fill the gaps.</p>' : ''}</div>`;
+}
 function viewVibes(){
   if (st.vibeOpen && vibeById(st.vibeOpen)) return viewVibe(vibeById(st.vibeOpen));
   const tree = vibesTree();
@@ -1794,6 +1834,7 @@ function viewVibes(){
         <span><span class="name" style="display:block">${esc(v.name)}</span><span class="sub">${v.songs.length} song${v.songs.length === 1 ? '' : 's'}${v.spotifyId ? ' · on Spotify' : ''}</span>${vchips(v)}</span>
         <span class="chev" aria-hidden="true">›</span></button>`).join('')
       : `<p class="muted">No vibes yet. Make one like “Chill rap” or “Poker hype,” then add songs from here or with the ＋ button on any song in Top or Stats.</p>`}
+    ${coverageCard()}
   </section>`;
 }
 function sugRow(c){
@@ -1876,6 +1917,16 @@ function soundBars(cur, orig){
     return `<div class="bar"><div class="barh"><b>${label}</b><span>${esc(word)} · ${num}</span></div>
       <div class="track"><span class="fill" style="width:${(v * 100).toFixed(0)}%"></span>${o != null && Math.abs(o - v) > 0.01 ? `<span class="was" style="left:${(o * 100).toFixed(0)}%" title="Original"></span>` : ''}</div></div>`; }).join('')}</div>`;
 }
+function soundDiag(it){
+  const S = SNDSTAT?.[it.id];
+  const row = (name, v) => `<li><span>${name}</span><span class="muted">${esc(v)}</span></li>`;
+  const words = {none:'Doesn’t have it', found:'Found it', 'not found':'Couldn’t find it', 'no preview':'Found it, but no preview', off:'Not set up yet (deploy vibe-data in Supabase)', analyzed:'Listened and estimated', failed:'Couldn’t open the preview'};
+  const lines = S ? [row('ReccoBeats', words[S.recco] || 'Doesn’t have it'), row('Deezer', words[S.deezer] || 'Not checked'),
+      ...(S.itunes ? [row('Apple iTunes', words[S.itunes] || S.itunes)] : []), ...(S.preview ? [row('Preview', words[S.preview] || S.preview)] : [])]
+    : [row('ReccoBeats', 'Doesn’t have it'), row('Deezer and Apple', CLOUD ? 'Not checked yet' : 'Need sign-in')];
+  return `<div class="grp">What each source said</div><ol class="mini">${lines.join('')}</ol>
+    <div class="sh-row" style="margin-top:10px"><button class="btn small" data-act="snd-retry">Check again</button></div>`;
+}
 function soundSheet(){
   const it = itemOf(st.snd); if (!it) return '';
   const base = FEAT?.[it.id] || null, x = featOf(it.id), edited = !!soundEdits()[it.id];
@@ -1884,10 +1935,10 @@ function soundSheet(){
   const head = `<div class="sndtop">${art(it)}<div style="min-width:0"><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.sub)}</div></div>
     <button class="btn small ${editing ? 'primary' : ''}" data-act="snd-toggle">${editing ? 'Done editing' : 'Edit'}</button></div>`;
   const src = edited ? `<p class="note" style="margin:8px 0 0">Edited by you${base ? ' · the dashed outline is the original' : ''}.</p>`
-    : base?.src === 'preview' ? '<p class="note" style="margin:8px 0 0">Estimated by Rotation from a 30-second preview (via Deezer), since the music data sites don’t have this song. It can be off, so tap Edit if it is.</p>'
+    : base?.src === 'preview' ? `<p class="note" style="margin:8px 0 0">Estimated by Rotation from a 30-second preview (via ${base.via || 'Deezer'}), since the music data sites don’t have this song. It can be off, so tap Edit if it is.</p>`
     : base?.src === 'deezer' ? '<p class="note" style="margin:8px 0 0">Only the tempo was found (from Deezer). Tap Edit to fill in the rest.</p>'
     : base ? '<p class="note" style="margin:8px 0 0">From ReccoBeats, a free music data site.</p>'
-    : '<p class="note" style="margin:8px 0 0">The music data site doesn’t have this song yet. Tap Edit to set its sound yourself.</p>';
+    : `<p class="note" style="margin:8px 0 0">No sound data found yet. Tap Edit to set it yourself.</p>${soundDiag(it)}`;
   const reset = edited ? `<button class="btn" data-act="snd-reset">${base ? 'Reset to original' : 'Clear my values'}</button>` : '';
   if (!editing){
     const words = soundWords(cur);
@@ -2106,7 +2157,8 @@ document.addEventListener('click', e => {
   else if (a === 'iunrank'){ const it = itemOf(st.info); if (it){ setTier(it, null); toast('Ranking removed'); render(); } }
   else if (a === 'imove'){ moveInTier(st.info, Number(b.dataset.dir)); render(); }
   else if (a === 'info-vibe'){ st.info = null; st.tab = 'vibes'; LS.set('tab', 'vibes'); st.vibeOpen = b.dataset.id; LS.set('vibeOpen', b.dataset.id); render(); window.scrollTo(0, 0); }
-  else if (a === 'snd'){ st.snd = b.dataset.k; st.sndEdit = false; renderSheet(); }
+  else if (a === 'snd'){ st.snd = b.dataset.k; st.sndEdit = false; sndStat().then(renderSheet); renderSheet(); }
+  else if (a === 'snd-retry'){ const it = itemOf(st.snd); if (it?.id){ b.disabled = true; b.textContent = 'Checking…'; retrySound(it).finally(() => { LIBC = null; renderSheet(); if (st.tab === 'vibes') render(); }); } }
   else if (a === 'snd-toggle'){ st.sndEdit = !st.sndEdit; renderSheet(); }
   else if (a === 'snd-save'){
     const it = itemOf(st.snd); if (!it?.id) return;

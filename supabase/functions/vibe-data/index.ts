@@ -1,5 +1,5 @@
-// Rotation vibe data: how songs sound (ReccoBeats), tempo and 30-second previews (Deezer),
-// genres Spotify lacks (MusicBrainz, then Deezer), and optional Last.fm tags.
+// Rotation vibe data: how songs sound (ReccoBeats), tempo and 30-second previews (Deezer, then Apple iTunes),
+// genres Spotify lacks (MusicBrainz, then Deezer, then iTunes), and optional Last.fm tags.
 // Deploy in Supabase → Edge Functions → Deploy a new function → name it "vibe-data", paste this file.
 // Leave "Enforce JWT verification" ON, so only people signed in to Rotation can use it.
 // Sound data needs no key. Last.fm tags are optional and need the secret LASTFM_API_KEY (a paid Last.fm Pro plan).
@@ -104,8 +104,32 @@ Deno.serve(async (req: Request) => {
           }
         } catch { /* nothing found */ }
       }
+      if (!out) {
+        try {
+          const it = await (await fetch('https://itunes.apple.com/search?entity=musicArtist&limit=5&term=' + encodeURIComponent(name))).json();
+          const a = (it?.results ?? []).find((x: any) => n(x?.artistName) === n(name));
+          if (a?.primaryGenreName) out = { genres: String(a.primaryGenreName).split('/').map((p) => p.trim().toLowerCase()).filter(Boolean), src: 'itunes' };
+        } catch { /* nothing found */ }
+      }
       results.push(out);
       await sleep(1100); // MusicBrainz allows about one request per second
+    }
+    return json({ results });
+  }
+
+  // Apple's iTunes catalog: genre and a 30-second preview for each song
+  if (body.src === 'itunes') {
+    const items = (body.items ?? []).slice(0, 10);
+    const n = (x: string) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+    const results = [];
+    for (const it of items) {
+      try {
+        const artist = String(it?.artist ?? '').slice(0, 200), track = String(it?.track ?? '').slice(0, 200);
+        const r = await fetch('https://itunes.apple.com/search?media=music&entity=song&limit=10&term=' + encodeURIComponent(artist + ' ' + track));
+        const j = await r.json().catch(() => ({}));
+        const hit = (j?.results ?? []).find((h: any) => n(h?.artistName).includes(n(artist).split(' ')[0]) && n(h?.trackName).startsWith(n(track).slice(0, 6))) ?? null;
+        results.push(hit ? { genre: hit.primaryGenreName || null, preview: hit.previewUrl || '' } : null);
+      } catch { results.push(null); }
     }
     return json({ results });
   }
@@ -114,7 +138,7 @@ Deno.serve(async (req: Request) => {
   if (body.src === 'preview') {
     let u: URL;
     try { u = new URL(String(body.url)); } catch { return json({ error: 'Bad link' }, 400); }
-    if (u.protocol !== 'https:' || !/(^|\.)dzcdn\.net$/.test(u.hostname)) return json({ error: 'Only Deezer previews' }, 400);
+    if (u.protocol !== 'https:' || !/(^|\.)(dzcdn\.net|mzstatic\.com|itunes\.apple\.com)$/.test(u.hostname)) return json({ error: 'Only Deezer or Apple previews' }, 400);
     const r = await fetch(u);
     if (!r.ok) return json({ error: 'Preview returned ' + r.status }, 502);
     return new Response(await r.arrayBuffer(), { headers: { ...cors, 'Content-Type': 'application/octet-stream' } });
