@@ -138,11 +138,18 @@ nav button[aria-current=page]{color:var(--accent)}
 .pick{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;padding:8px 0;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;color:inherit;cursor:pointer}
 .pick .art{width:48px;height:48px}
 .pick .go{font-weight:600;font-size:14px;color:var(--accent)}
+.ghead{display:flex;justify-content:space-between;align-items:baseline;margin:16px 0 8px}
+.ghead b{font:700 16px "Bricolage Grotesque",sans-serif}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:38px;padding:0 14px;border-radius:999px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);font-weight:600;font-size:14px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.chip[aria-pressed=true]::before{content:"\2713  "}
+.chip.more{border-style:dashed;color:var(--muted)}
 </style>
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v9</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v10</small></span>
   <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button>
 </header>
 <main id="app"></main>
@@ -198,7 +205,7 @@ const REDIRECT = location.origin === new URL(APP_URL).origin ? APP_URL : locatio
 const TIERS = ['S','A','B','C','D'];
 const TW = {S:5, A:4, B:3, C:2, D:0};
 const NOUN = {artist:'artist', album:'album', track:'song'};
-const st = { tab: LS.get('tab','top'), topType:'artist', range:'medium_term', rankType:'artist', disc:'any', days:'7',
+const st = { tab: LS.get('tab','top'), topType:'artist', range:'medium_term', rankType:'artist', disc:['track','album','artist'].includes(LS.get('disc')) ? LS.get('disc') : 'track', genres:LS.get('genres', []), moreGenres:false, days:'7',
   top:{}, topBusy:false, topErr:null, busy:false, err:null, result:null, upd:LS.get('upd2',null), updBusy:false, updErr:null,
   sheet:null, search:null, q:'', statRange:'7', plReady:false, polling:false, importMsg:null, resolving:false };
 let meta = LS.get('meta', {});
@@ -592,6 +599,31 @@ async function realize(type, artist, known, nope){
   if (!ts.length) return null;
   const t = rpick(ts); t.album = al; return fromTrack(t);
 }
+const BROAD = ['hip hop','rap','r&b','soul','neo soul','pop','indie','indie rock','alternative rock','rock','psychedelic rock','bedroom pop','reggaeton','latin trap','latin pop','trap','afrobeats','house','electronic','dance','jazz','funk','country','singer-songwriter'];
+const titleCase = g => g.replace(/(^|[\s-])([a-z])/g, (m, a, b) => a + b.toUpperCase()).replace(/\bR&b\b/, 'R&B');
+function tasteGenres(){
+  const w = new Map();
+  const addA = (a, x) => (a?.genres || []).forEach(g => w.set(g, (w.get(g) || 0) + x));
+  ['short_term','medium_term','long_term'].forEach(r => (st.top[r]?.artists || []).forEach((a, i) => addA(a, Math.max(1, 5 - Math.floor(i / 10)))));
+  ranks.artist.forEach(r => addA(meta[r.k], TW[r.t] + 1));
+  return [...w.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]);
+}
+async function spinGenre(type, known, nope, blockArtists){
+  const tried = new Set();
+  for (let attempt = 0; attempt < 6; attempt++){
+    const g = rpick(st.genres);
+    try{
+      const off = rint(5) * 10, key = g + off;
+      const j = await capi(`/search?type=artist&limit=10&offset=${off}&q=${encodeURIComponent(`genre:"${g}"`)}`);
+      const c = (j.artists?.items || []).filter(a => a && !known.artists.has(a.id) && !blockArtists.has(a.id) && !tried.has(a.id));
+      if (!c.length){ tried.add(key); continue; }
+      const artist = rpick(c); tried.add(artist.id);
+      const item = await realize(type, artist, known, nope);
+      if (item) return {item, why:`${artist.name} makes ${titleCase(g)}, one of the genres you picked, and you haven’t played this yet.`};
+    }catch(e){ if (/limiting|session/.test(e.message)) throw e; }
+  }
+  return null;
+}
 async function spin(){
   if (st.busy) return;
   st.busy = true; st.err = null; render();
@@ -601,9 +633,14 @@ async function spin(){
     lists.heard.forEach(k => { const [type, id] = k.split(':'); known[type === 'track' ? 'tracks' : type + 's'].add(id); });
     const nope = new Set(lists.nope);
     const blockArtists = new Set(lists.nope.filter(k => k.startsWith('artist:')).map(k => k.slice(7)));
+    const type = st.disc;
+    if (st.genres.length){
+      const r = await spinGenre(type, known, nope, blockArtists);
+      if (r){ st.result = r; return; }
+      throw new Error('Nothing new turned up in those genres. Spin again, or pick a few more genres.');
+    }
     const seeds = (await getSeeds()).filter(s => !blockArtists.has(s.id));
     if (!seeds.length) throw new Error('Rank a few artists, or listen a bit more on Spotify, so there\u2019s something to go on.');
-    const type = st.disc === 'any' ? rpick(['artist','album','track']) : st.disc;
     for (let attempt = 0; attempt < 5; attempt++){
       const seed = wpick(seeds);
       let artist, via;
@@ -819,14 +856,27 @@ function viewRank(){
     ${seg('rankType', [['artist','Artists'],['album','Albums'],['track','Songs']])}
     ${tiers}</section>`;
 }
+function genrePicker(){
+  if (!st.top.medium_term && !st.topBusy) loadTop('medium_term').then(render).catch(() => {});
+  let mine = tasteGenres().slice(0, 10);
+  if (!mine.length) mine = BROAD.slice(0, 10);  // Spotify didn't share genres for your artists
+  const sel = st.genres, shown = new Set(mine);
+  const chip = g => `<button class="chip" data-act="genre" data-g="${esc(g)}" aria-pressed="${sel.includes(g)}">${esc(titleCase(g))}</button>`;
+  const extra = [...sel.filter(g => !shown.has(g)), ...BROAD.filter(g => !shown.has(g) && !sel.includes(g))];
+  const visibleExtra = st.moreGenres ? extra : sel.filter(g => !shown.has(g));
+  return `<div class="ghead"><b>Genres${sel.length ? ' · ' + sel.length + ' picked' : ''}</b>${sel.length ? '<button class="linkbtn" data-act="genre-clear">Clear</button>' : '<span class="note" style="margin:0">Any genre</span>'}</div>
+    <div class="chips">${mine.map(chip).join('')}${visibleExtra.map(chip).join('')}
+      <button class="chip more" data-act="genre-more">${st.moreGenres ? 'Fewer' : 'More genres'}</button></div>`;
+}
 function viewDisc(){
   const r = st.result, img = r && r.item.img;
   const kind = r ? {track:'A song for you', album:'An album for you', artist:'An artist for you'}[r.item.type] : '';
   if (r) seen[r.item.k] = r.item;
   return `<section class="wrap">
     <h1 class="page-title">Discover</h1>
-    <p class="lede">Spin for something you haven\u2019t played, picked from what you rank highest.</p>
-    ${seg('disc', [['any','Surprise me'],['track','Song'],['album','Album'],['artist','Artist']])}
+    <p class="lede">Spin for something you haven\u2019t played. Pick genres to steer it, or leave them off to go by what you rank highest.</p>
+    ${seg('disc', [['track','Song'],['album','Album'],['artist','Artist']])}
+    ${genrePicker()}
     <div class="deck"><button class="record ${st.busy ? 'spinning' : ''}" data-act="spin" aria-label="Spin for a new pick" ${st.busy ? 'aria-busy="true"' : ''}>
       <span class="label ${img && !st.busy ? 'img' : ''}" style="${img && !st.busy ? `background-image:url(${esc(img)})` : ''}">${img && !st.busy ? '' : (st.busy ? '' : 'Spin')}</span></button></div>
     ${st.err ? `<p class="err">${esc(st.err)}</p>` : ''}
@@ -1014,7 +1064,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act;
   if (a === 'tab'){ st.tab = b.dataset.tab; LS.set('tab', st.tab); st.sheet = null; render(); window.scrollTo(0, 0); }
-  else if (a === 'set'){ st[b.dataset.key] = b.dataset.val; if (b.dataset.key === 'range') st.topErr = null; render(); }
+  else if (a === 'set'){ st[b.dataset.key] = b.dataset.val; if (b.dataset.key === 'disc') LS.set('disc', b.dataset.val); if (b.dataset.key === 'range') st.topErr = null; render(); }
   else if (a === 'open'){ st.add = null; st.sheet = b.dataset.k; renderSheet(); }
   else if (a === 'addto') openAdd(b.dataset.t);
   else if (a === 'add-close'){ st.add = null; render(); }
@@ -1029,6 +1079,9 @@ document.addEventListener('click', e => {
   else if (a === 'unrank'){ setTier(itemOf(st.sheet), null); st.sheet = null; render(); toast('Ranking removed'); }
   else if (a === 'move'){ moveInTier(st.sheet, Number(b.dataset.dir)); render(); }
   else if (a === 'spin') spin();
+  else if (a === 'genre'){ const g = b.dataset.g; st.genres = st.genres.includes(g) ? st.genres.filter(x => x !== g) : [...st.genres, g]; LS.set('genres', st.genres); st.result = null; st.err = null; render(); }
+  else if (a === 'genre-clear'){ st.genres = []; LS.set('genres', []); st.result = null; st.err = null; render(); }
+  else if (a === 'genre-more'){ st.moreGenres = !st.moreGenres; render(); }
   else if (a === 'heard' || a === 'nope'){
     const it = st.result && st.result.item; if (!it) return;
     lists[a].push(it.k); LS.set('lists', lists); remember(it); markDirty();
