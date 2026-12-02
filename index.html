@@ -239,11 +239,36 @@ nav button[aria-current=page]{color:var(--accent)}
 .nm{display:flex;align-items:center;gap:6px;min-width:0}
 .nt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .gtag{flex:none;font-size:11px;font-weight:600;line-height:1;padding:3px 7px;border-radius:999px;background:var(--bg);border:1px solid var(--line);color:var(--muted)}
+#npbar{position:fixed;left:8px;right:8px;bottom:calc(66px + env(safe-area-inset-bottom,0px));z-index:9;max-width:624px;margin:0 auto;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:16px;background:var(--surface);border:1px solid var(--line);box-shadow:0 10px 30px -14px rgba(40,12,80,.5)}
+#npbar[hidden]{display:none}
+body.hasnp{padding-bottom:calc(150px + env(safe-area-inset-bottom,0px))}
+.npmain{flex:1;min-width:0;display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;align-items:center;border:0;background:none;padding:0;text-align:left;color:inherit;cursor:pointer;font:inherit}
+.npmain .art{width:44px;height:44px}
+.npmain .nt{display:block;font-weight:600}
+.nplabel{display:block;font-size:11px;font-weight:700;color:var(--accent);text-transform:none}
+.npsub{display:block;font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qtiers{display:flex;gap:4px}
+.qt{width:30px;height:30px;border-radius:8px;border:1.5px solid var(--line);background:var(--surface);color:var(--muted);font:800 13px "Bricolage Grotesque",sans-serif;cursor:pointer;padding:0}
+.qt[aria-pressed=true]{border-color:transparent;color:#fff !important}
+.qt.t-S[aria-pressed=true]{background:var(--S);color:#2B1A00 !important}
+.qt.t-A[aria-pressed=true]{background:var(--A)}
+.qt.t-B[aria-pressed=true]{background:var(--B)}
+.qt.t-C[aria-pressed=true]{background:var(--C)}
+.qt.t-D[aria-pressed=true]{background:var(--D)}
+.qt:not([aria-pressed=true]){background:var(--surface);color:var(--muted) !important}
+.qtiers.big{gap:8px}
+.qtiers.big .qt{flex:1;height:48px;font-size:20px;border-radius:12px}
+.arow{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.alist{margin-top:4px}
+.disc{list-style:none;font-weight:700;color:var(--muted);font-size:13px;padding:14px 0 4px}
+.aprog{height:8px;border-radius:999px;background:var(--line);overflow:hidden;margin-top:6px}
+.aprog span{display:block;height:100%;background:var(--accent);border-radius:999px;transition:width .2s}
+@media (max-width:380px){ .qt{width:26px;height:28px;font-size:12px} .qtiers{gap:3px} }
 </style>
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v39</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v40</small></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button></span>
 </header>
 <main id="app"></main>
@@ -254,6 +279,7 @@ nav button[aria-current=page]{color:var(--accent)}
   <button data-act="sec" data-sec="explore"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>Explore</button>
   <button data-act="sec" data-sec="friends"><span class="ico"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.8"/><path d="M17.5 14.6c2.2.4 3.6 2 4 4.4"/></svg><span id="frbadge" class="badge" hidden></span></span>Friends</button>
 </nav>
+<div id="npbar" hidden></div>
 <div id="sheet" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
@@ -291,7 +317,7 @@ let user = null;
 
 /* ---------- constants & state ---------- */
 const API = 'https://api.spotify.com/v1';
-const SCOPES = 'user-read-email user-top-read user-read-recently-played user-library-read user-follow-read playlist-modify-private playlist-modify-public';
+const SCOPES = 'user-read-email user-top-read user-read-recently-played user-library-read user-follow-read playlist-modify-private playlist-modify-public user-read-currently-playing';
 // Always use the exact address registered with Spotify and Supabase, however the page was opened.
 const APP_URL = 'https://danielaperez20.github.io/Ranker/';
 if (location.origin === new URL(APP_URL).origin && location.origin + location.pathname !== APP_URL) location.replace(APP_URL + location.search + location.hash);
@@ -1957,6 +1983,7 @@ function renderSheet(){
   if (fid){ const el = document.getElementById(fid); if (el){ if (fval != null && 'value' in el) el.value = fval; el.focus(); try{ if (fsel != null) el.setSelectionRange(fsel, fsel); }catch{} } }
 }
 function drawSheet(){
+  if (st.albumOpen && !st.sendK){ const el = SBUF; el.hidden = false; el.innerHTML = albumSheet(); return; }
   if (st.sendK){ const el = SBUF; el.hidden = false; el.innerHTML = sendSheet(); return; }
   if (st.vsnd){ const el = SBUF; el.hidden = false; el.innerHTML = vibeSoundSheet(); return; }
   if (st.vedit || st.vpick || st.snd){ const el = SBUF; el.hidden = false; el.innerHTML = st.vedit ? vibeEditSheet() : st.snd ? soundSheet() : vibePickSheet(); if (!el.innerHTML){ el.hidden = true; } return; }
@@ -2301,6 +2328,7 @@ function infoSheet(){
       ${it.id || it.type !== 'track' ? `<button class="btn small" data-act="info-rank" aria-expanded="${!!st.infoRank}">${t ? 'Ranked ' + t + ' · change' : 'Rank'}</button>` : ''}
       ${isT && it.id ? '<button class="btn small" data-act="vpick" data-k="' + esc(it.k) + '">Add to vibe</button><button class="btn small" data-act="snd" data-k="' + esc(it.k) + '">Sound</button>' : ''}
       ${CLOUD ? `<button class="btn small" data-act="send" data-k="${esc(it.k)}">Send to a friend</button>` : ''}
+      ${it.type === 'track' ? `<button class="btn small" data-act="open-album" data-k="${esc(it.k)}">Rank its album</button>` : it.type === 'album' ? `<button class="btn small primary" data-act="open-album" data-k="${esc(it.k)}">Rank its songs</button>` : ''}
     </div>
     ${friendsRanked(it).length ? `<div class="grp">Your friends ranked it</div>${friendTiers(it)}` : ''}
     ${rankBox}
@@ -2583,6 +2611,99 @@ function sendSheet(){
       : FR.setup ? setupCard() : '<p class="muted">Add a friend in the Friends tab first.</p>'}
   </div>`;
 }
+/* ---------- album page: rank the album and every song on it ---------- */
+const ALB = {};  // album id -> {album, tracks, busy, err}
+async function loadAlbum(id){
+  if (ALB[id]?.album || ALB[id]?.busy) return;
+  ALB[id] = {busy:true};
+  try{
+    const a = await capi('/albums/' + id, 24 * 7);
+    let items = a.tracks?.items || [], next = a.tracks?.total > items.length ? 50 : 0;
+    while (next && next < 300){ const j = await capi(`/albums/${id}/tracks?limit=50&offset=${next}`, 24 * 7); items = items.concat(j.items || []); next = (j.items || []).length === 50 ? next + 50 : 0; }
+    const album = fromAlbum(a);
+    const tracks = items.filter(Boolean).map(t => ({...fromTrack({...t, album:a}), no:t.track_number, disc:t.disc_number, ms:t.duration_ms}));
+    seen[album.k] = album; tracks.forEach(t => { seen[t.k] = t; });
+    ALB[id] = {album, tracks};
+  }catch(e){ ALB[id] = {err:e.message}; }
+  renderSheet();
+}
+async function openAlbumFor(it){
+  let id = it.type === 'album' ? it.id : it.albumId;
+  if (!id && it.type === 'track'){
+    try{
+      if (it.id){ const t = await capi('/tracks/' + it.id, 24 * 30); id = t?.album?.id; }
+      else { const real = await resolveItem(it); id = real?.albumId; }
+    }catch{}
+  }
+  if (!id && it.type === 'album'){ try{ const real = await resolveItem(it); id = real?.id; }catch{} }
+  if (!id){ toast('Couldn’t find that album on Spotify.'); return; }
+  st.albumOpen = id; renderSheet(); loadAlbum(id);
+}
+const mmss = ms => { const s = Math.round((ms || 0) / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+function tierRow(it, size){
+  const t = tierOf(it.k);
+  return `<div class="qtiers ${size || ''}" role="group" aria-label="Rank ${esc(it.name)}">${TIERS.map(x => `<button class="qt t-${x}" data-act="qtier" data-k="${esc(it.k)}" data-t="${x}" aria-pressed="${t === x}" aria-label="${x}">${x}</button>`).join('')}</div>`;
+}
+function albumSheet(){
+  const A = ALB[st.albumOpen] || {};
+  const close = `<div class="scrim" data-act="close"></div>`;
+  if (!A.album) return `${close}<div class="panel" role="dialog" aria-modal="true" aria-label="Album">${A.err ? `<p class="err">${esc(A.err)}</p>` : '<p class="muted">Loading the album…</p>'}</div>`;
+  const al = A.album, tr = A.tracks, done = tr.filter(t => tierOf(t.k)).length, multi = new Set(tr.map(t => t.disc)).size > 1;
+  let lastDisc = 0;
+  const rows = tr.map(t => {
+    const head = multi && t.disc !== lastDisc ? `<li class="disc">Disc ${t.disc}</li>` : ''; lastDisc = t.disc;
+    return `${head}<li class="arow"><span class="pos">${t.no}</span>
+      <button class="songbtn" data-act="info" data-k="${esc(t.k)}"><div class="name nm"><span class="nt">${esc(t.name)}</span></div><div class="sub">${esc(t.sub)} · ${mmss(t.ms)}</div>${friendTiers(t)}</button>
+      ${tierRow(t)}</li>`; }).join('');
+  return `${close}<div class="panel" role="dialog" aria-modal="true" aria-label="${esc(al.name)}">
+    <div class="ihead">${al.url ? `<a href="${esc(al.url)}" target="_blank" rel="noopener" aria-label="Play ${esc(al.name)}">${art(al)}</a>` : art(al)}
+      <div style="min-width:0"><div class="kind" style="margin:0">Album · ${tr.length} songs</div><h2 class="iname">${esc(al.name)}</h2><div class="sub">${esc(al.sub)}</div></div></div>
+    <div class="actions" style="margin:14px 0 6px">${al.url ? `<a class="btn primary small" href="${esc(al.url)}" target="_blank" rel="noopener">Play on Spotify</a>` : ''}${CLOUD ? `<button class="btn small" data-act="send" data-k="${esc(al.k)}">Send to a friend</button>` : ''}</div>
+    <div class="grp">Rank the album</div>
+    ${tierRow(al, 'big')}
+    ${friendsRanked(al).length ? `<div style="margin-top:6px">${friendTiers(al)}</div>` : ''}
+    <div class="ghead" style="margin-top:20px"><b>Rank the songs</b><span class="muted" style="font-size:14px">${done} of ${tr.length} ranked</span></div>
+    <div class="aprog"><span style="width:${tr.length ? (done / tr.length * 100).toFixed(0) : 0}%"></span></div>
+    <p class="note" style="margin:6px 0 0">Tap a letter to rank a song. Tap it again to remove the rank.</p>
+    <ol class="list alist">${rows}</ol>
+  </div>`;
+}
+
+/* ---------- now playing: a bar that takes you to the album you're listening to ---------- */
+const NP = {item:null, at:0, scope:false};
+const hasScope = s => (LS.get('tok', {}).scope || '').split(' ').includes(s);
+async function checkNowPlaying(){
+  if (!LS.get('tok') || document.visibilityState !== 'visible' || Date.now() - NP.at < 20e3) return;
+  NP.at = Date.now();
+  const tok = LS.get('tok', {});
+  if (tok.scope && !hasScope('user-read-currently-playing')){ NP.scope = true; NP.item = null; drawNowPlaying(); return; }
+  try{
+    const j = await api('/me/player/currently-playing');
+    NP.scope = false;
+    NP.item = j && j.item && j.currently_playing_type === 'track' ? {track:fromTrack(j.item), album:fromAlbum(j.item.album), playing:!!j.is_playing} : null;
+    if (NP.item){ seen[NP.item.track.k] = NP.item.track; seen[NP.item.album.k] = NP.item.album; }
+  }catch(e){ if (/refused|403|scope/i.test(e.message)) NP.scope = true; }
+  drawNowPlaying();
+}
+function drawNowPlaying(){
+  const bar = $('#npbar'); if (!bar) return;
+  const connected = !$('#nav').hidden;
+  let html = '';
+  if (connected && NP.item){
+    const {track, album, playing} = NP.item, done = ALB[album.id]?.tracks ? ALB[album.id].tracks.filter(t => tierOf(t.k)).length + '/' + ALB[album.id].tracks.length + ' ranked' : '';
+    html = `<button class="npmain" data-act="np-album" aria-label="Open ${esc(album.name)}">${art(album)}<span style="min-width:0"><span class="nplabel">${playing ? 'Now playing' : 'Paused'}${done ? ' · ' + done : ''}</span><span class="nt">${esc(track.name)}</span><span class="npsub">${esc(album.name)} · ${esc(firstArtist(track))}</span></span></button>
+      <button class="btn small primary" data-act="np-album">Rank album</button>`;
+  } else if (connected && NP.scope && !LS.get('npNo')){
+    html = `<span class="npmain" style="cursor:default"><span style="min-width:0"><span class="nplabel">Now playing</span><span class="npsub" style="white-space:normal">Let Rotation see what you’re playing to jump straight to that album.</span></span></span>
+      <button class="btn small primary" data-act="np-allow">Allow</button><button class="xbtn" data-act="np-no" aria-label="Not now">×</button>`;
+  }
+  if (bar._last === html) return;
+  bar._last = html; bar.innerHTML = html; bar.hidden = !html;
+  document.body.classList.toggle('hasnp', !!html);
+  observeArt();
+}
+setInterval(checkNowPlaying, 30e3);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible'){ NP.at = 0; checkNowPlaying(); } });
 const SECTIONS = {
   you:{label:'You', tabs:[['top','Top'],['library','Library'],['stats','Stats']]},
   rank:{label:'Rank', tabs:[['rank','Rank']]},
@@ -2607,6 +2728,7 @@ function render(){
   $('#app').innerHTML = subnav() + ({library:viewLibrary, top:viewTop, rank:viewRank, vibes:viewVibes, discover:viewDisc, updates:viewUpd, stats:viewStats, friends:viewFriends, recs:viewRecs}[st.tab] || viewTop)();
   renderSheet();
   observeArt(); setTimeout(fillNeededGenres, 400);
+  drawNowPlaying(); if (!NP.at) setTimeout(checkNowPlaying, 1500);
   if (st.tab === 'top' && !st.top[st.range] && !st.topBusy && !st.topErr) fetchTop();
   pollRecent();
   if (st.tab === 'stats' && !st.plReady) loadPlays().then(render);
@@ -2635,6 +2757,16 @@ document.addEventListener('click', e => {
     else navigator.clipboard?.writeText(text).then(() => toast('Copied your code'), () => toast('Your code is ' + friendCode(user.id)));
   }
   else if (a === 'rec-st') setRecStatus(b.dataset.id, b.dataset.s);
+  else if (a === 'open-album'){ const it = itemOf(b.dataset.k); if (it) openAlbumFor(it); }
+  else if (a === 'qtier'){
+    const it = itemOf(b.dataset.k); if (!it) return;
+    const t = b.dataset.t, cur = tierOf(it.k);
+    setTier(it, cur === t ? null : t);
+    renderSheet(); drawNowPlaying(); if (['rank','library','top'].includes(st.tab)) render();
+  }
+  else if (a === 'np-album'){ if (NP.item){ st.info = null; st.albumOpen = NP.item.album.id; renderSheet(); loadAlbum(NP.item.album.id).then(drawNowPlaying); } }
+  else if (a === 'np-allow') login();
+  else if (a === 'np-no'){ LS.set('npNo', true); drawNowPlaying(); }
   else if (a === 'sec'){
     const sec = b.dataset.sec, tabs = SECTIONS[sec].tabs.map(t => t[0]);
     // Tapping the section you're already in goes back to its first page; otherwise return to where you were in it.
@@ -2657,8 +2789,10 @@ document.addEventListener('click', e => {
     st.add.q = ''; st.add.remote = []; const inp = $('#addq'); if (inp){ inp.value = ''; inp.focus(); }
     renderAddResults(); render();
   }
+  else if (a === 'close' && st.albumOpen && st.sendK){ st.sendK = null; renderSheet(); }
+  else if (a === 'close' && st.albumOpen && st.info){ st.albumOpen = null; renderSheet(); }
   else if (a === 'close' && st.info && (st.snd || st.vpick || st.sendK)){ st.snd = null; st.vpick = null; st.sendK = null; st.sndEdit = false; renderSheet(); }
-  else if (a === 'close'){ st.sendK = null; st.vsnd = null; st.syncSheet = false; st.sheet = null; st.vedit = null; st.vpick = null; st.snd = null; st.info = null; st.infoRank = false; renderSheet(); }
+  else if (a === 'close'){ st.albumOpen = null; st.sendK = null; st.vsnd = null; st.syncSheet = false; st.sheet = null; st.vedit = null; st.vpick = null; st.snd = null; st.info = null; st.infoRank = false; renderSheet(); }
   else if (a === 'info'){ st.add = null; st.sheet = null; st.vpick = null; st.snd = null; st.info = b.dataset.k; st.infoRank = !!b.dataset.rank; infoBusy = ''; renderSheet(); }
   else if (a === 'sync-info'){
     if (SYNC.state === 'error'){ st.syncSheet = true; renderSheet(); }
@@ -2804,7 +2938,8 @@ document.addEventListener('change', async e => {
   }catch(err){ st.importMsg = {text:err.message, err:true}; }
   render();
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && (st.sheet || st.add || st.vedit || st.vpick || st.snd || st.info || st.sendK)){ if (st.info && (st.snd || st.vpick || st.sendK)){ st.snd = null; st.vpick = null; st.sendK = null; } else { st.sheet = null; st.add = null; st.vedit = null; st.vpick = null; st.snd = null; st.info = null; st.sendK = null; } render(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && st.albumOpen && !st.sendK){ if (st.info) st.albumOpen = null; else st.albumOpen = null; render(); return; }
+  if (e.key === 'Escape' && (st.sheet || st.add || st.vedit || st.vpick || st.snd || st.info || st.sendK)){ if (st.info && (st.snd || st.vpick || st.sendK)){ st.snd = null; st.vpick = null; st.sendK = null; } else { st.sheet = null; st.add = null; st.vedit = null; st.vpick = null; st.snd = null; st.info = null; st.sendK = null; } render(); } });
 
 document.addEventListener('visibilitychange', () => {
   if (!CLOUD || !user) return;
@@ -2831,7 +2966,7 @@ async function checkForUpdate(){
   }catch{}
 }
 function applyUpdate(latest){
-  const busy = st.sheet || st.add || st.vedit || st.vpick || st.snd || st.info || st.vsnd || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName));
+  const busy = st.sheet || st.add || st.vedit || st.vpick || st.snd || st.info || st.vsnd || st.albumOpen || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName));
   if (LS.get('dirty', false) && CLOUD && user) cloudPush();
   if (!busy){ location.replace(location.pathname + '?v=' + latest); return; }
   if ($('#updbar')) return;
