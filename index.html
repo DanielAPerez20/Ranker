@@ -205,7 +205,7 @@ nav button[aria-current=page]{color:var(--accent)}
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v28</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v29</small></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button></span>
 </header>
 <main id="app"></main>
@@ -509,7 +509,7 @@ async function importFiles(files){
   PKEYS = new Set(PL.map(p => pkey(p[0], p[2])));
   const added = await addPlays(rows);
   await IDB.set('plays', PL);
-  return {added, files:used, from:lo, pl};
+  return {added, dupes:rows.length - added, files:used, from:lo, pl};
 }
 // Playlists and saved songs: they shape suggestions and album grouping, never your stats.
 async function importTaste(extras){
@@ -2327,7 +2327,7 @@ document.addEventListener('change', async e => {
   st.importMsg = {text:'Reading your history\u2026'}; render();
   try{
     const r = await importFiles([...e.target.files]);
-    st.importMsg = {text:(r.files ? `Added ${r.added.toLocaleString()} plays from ${r.files} file${r.files === 1 ? '' : 's'}, going back to ${fmtDay(r.from)}.` : '') + (r.pl ? ` Read ${r.pl.playlists} playlists and ${r.pl.songs.toLocaleString()} saved songs to improve suggestions (they don\u2019t change your stats).` : '')};
+    st.importMsg = {text:(r.files ? (r.added ? `Added ${r.added.toLocaleString()} new plays from ${r.files} file${r.files === 1 ? '' : 's'}${r.dupes ? ` (skipped ${r.dupes.toLocaleString()} you already had)` : ''}, going back to ${fmtDay(r.from)}.` : `Nothing new: all ${r.dupes.toLocaleString()} plays in ${r.files === 1 ? 'that file' : 'those files'} were already here.`) : '') + (r.pl ? ` Read ${r.pl.playlists} playlists and ${r.pl.songs.toLocaleString()} saved songs to improve suggestions (they don\u2019t change your stats).` : '')};
   }catch(err){ st.importMsg = {text:err.message, err:true}; }
   render();
 });
