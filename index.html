@@ -111,7 +111,7 @@ code{font-size:13px;background:var(--surface);border:1px solid var(--line);borde
 .sh-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 nav#nav{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--surface);border-top:1px solid var(--line);display:flex;justify-content:center;padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px))}
 nav#nav[hidden]{display:none}
-nav button{flex:1;max-width:140px;border:0;background:none;color:var(--muted);font-weight:600;font-size:12px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer}
+nav button{flex:1;max-width:140px;border:0;background:none;color:var(--muted);font-weight:600;font-size:11px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer}
 nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 nav button[aria-current=page]{color:var(--accent)}
 #toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-weight:600;font-size:14px;opacity:0;pointer-events:none;transition:.2s;z-index:30;max-width:90vw;text-align:center}
@@ -200,11 +200,12 @@ nav button[aria-current=page]{color:var(--accent)}
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v20</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v21</small></span>
   <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button>
 </header>
 <main id="app"></main>
 <nav id="nav" hidden>
+  <button data-act="tab" data-tab="library"><svg viewBox="0 0 24 24"><path d="M5 4v16M10 4v16M15 5l4 15"/></svg>Library</button>
   <button data-act="tab" data-tab="top"><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Top</button>
   <button data-act="tab" data-tab="rank"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="4" rx="1"/><rect x="3" y="10" width="13" height="4" rx="1"/><rect x="3" y="16" width="8" height="4" rx="1"/></svg>Rank</button>
   <button data-act="tab" data-tab="vibes"><svg viewBox="0 0 24 24"><path d="M3 9c2-3 4-3 6 0s4 3 6 0 4-3 6 0M3 15c2-3 4-3 6 0s4 3 6 0 4-3 6 0"/></svg>Vibes</button>
@@ -259,7 +260,7 @@ const TW = {S:5, A:4, B:3, C:2, D:0};
 const NOUN = {artist:'artist', album:'album', track:'song'};
 const st = { tab: LS.get('tab','top'), topType:'artist', range:'medium_term', rankType:'artist', disc:['track','album','artist'].includes(LS.get('disc')) ? LS.get('disc') : 'track', genres:LS.get('genres', []), moreGenres:false, days:'7',
   top:{}, topBusy:false, topErr:null, busy:false, err:null, result:null, upd:LS.get('upd2',null), updBusy:false, updErr:null,
-  sheet:null, search:null, q:'', vibeOpen:LS.get('vibeOpen', null), vtab:'songs', vsug:{}, snd:null, sndEdit:false, info:null, infoRank:false, vedit:null, vpick:null, vmsg:null, vsaving:false, rankGenres:LS.get('rankGenres', []), moreRankGenres:false, newKind:'song', newDays:'7', statRange:'7', sortBy:LS.get('sortBy','hours'), statSort:LS.get('statSort','hours'), plReady:false, polling:false, importMsg:null, resolving:false };
+  sheet:null, search:null, q:'', vibeOpen:LS.get('vibeOpen', null), vtab:'songs', vsug:{}, snd:null, sndEdit:false, info:null, infoRank:false, libType:'track', libQ:'', libShow:100, librec:{}, vedit:null, vpick:null, vmsg:null, vsaving:false, rankGenres:LS.get('rankGenres', []), moreRankGenres:false, newKind:'song', newDays:'7', statRange:'7', sortBy:LS.get('sortBy','hours'), statSort:LS.get('statSort','hours'), plReady:false, polling:false, importMsg:null, resolving:false };
 let meta = LS.get('meta', {});
 let ranks = LS.get('ranks', {artist:[], album:[], track:[]});
 let lists = LS.get('lists', {heard:[], nope:[]});
@@ -468,7 +469,7 @@ async function expandZips(files){
     const JSZip = await loadJSZip(), zip = await JSZip.loadAsync(f);
     for (const e of Object.values(zip.files)){
       const name = e.name.split('/').pop();
-      if (e.dir || !/^(StreamingHistory_music|Streaming_History_Audio).*\.json$/i.test(name)) continue;
+      if (e.dir || !/^(StreamingHistory_music|Streaming_History_Audio|Playlist|YourLibrary).*\.json$/i.test(name)) continue;
       const text = await e.async('string');
       out.push({name, text:async () => text});
     }
@@ -477,11 +478,11 @@ async function expandZips(files){
 }
 async function importFiles(files){
   files = await expandZips(files);
-  const rows = []; let used = 0;
+  const rows = [], extras = []; let used = 0;
   for (const f of files){
     if (!/\.json$/i.test(f.name) || /podcast|video/i.test(f.name)) continue;
     let data; try{ data = JSON.parse(await f.text()); }catch{ continue; }
-    if (!Array.isArray(data)) continue;
+    if (data && !Array.isArray(data)){ if (data.playlists || data.tracks) extras.push(data); continue; }
     let n = 0;
     for (const x of data){
       if (x && x.master_metadata_track_name){
@@ -492,6 +493,8 @@ async function importFiles(files){
     }
     if (n) used++;
   }
+  const pl = extras.length ? await importTaste(extras) : null;
+  if (!rows.length && pl) return {added:0, files:0, from:null, pl};
   if (!rows.length) throw new Error('No listening history found. Pick the zip from Spotify, or the files named StreamingHistory_music or Streaming_History_Audio.');
   await loadPlays();
   const lo = Math.min(...rows.map(r => r[0])), hi = Math.max(...rows.map(r => r[0]));
@@ -501,7 +504,32 @@ async function importFiles(files){
   PKEYS = new Set(PL.map(p => pkey(p[0], p[2])));
   const added = await addPlays(rows);
   await IDB.set('plays', PL);
-  return {added, files:used, from:lo};
+  return {added, files:used, from:lo, pl};
+}
+// Playlists and saved songs: they shape suggestions and album grouping, never your stats.
+async function importTaste(extras){
+  await smeta();
+  const arts = {}, bump = (name, w) => { const k = norm(name); if (!k) return; (arts[k] ||= {name, c:0}).c += w; };
+  let songs = 0, playlists = 0;
+  const addSong = (name, artist, album, uri) => {
+    if (!name || !artist) return; songs++;
+    const sk = skOf(name, artist), id = String(uri || '').split(':')[2] || '';
+    const cur = SMETA[sk] || {};
+    SMETA[sk] = {...cur, id:cur.id || id, album:cur.album || album || null, pl:true};
+    bump(artist, 1);
+  };
+  for (const d of extras){
+    for (const p of d.playlists || []){ playlists++; (p.items || []).forEach(x => { const t = x?.track; if (t) addSong(t.trackName, t.artistName, t.albumName, t.trackUri); }); }
+    (d.tracks || []).forEach(t => addSong(t.track, t.artist, t.album, t.uri));
+    (d.albums || []).forEach(a => bump(a.artist, 2));
+    (d.artists || []).forEach(a => bump(a.name, 3));
+  }
+  saveSmeta(); LIBC = null;
+  const top = Object.fromEntries(Object.entries(arts).sort((a, b) => b[1].c - a[1].c).slice(0, 600));
+  lists.taste = {artists:top, n:songs, playlists, at:Date.now()};
+  LS.set('lists', lists); markDirty();
+  st.librec = {}; st.upd = null;
+  return {songs, playlists};
 }
 function statsFor(days, sortBy = 'plays'){
   const from = Date.now() - days * 864e5;
@@ -564,7 +592,7 @@ async function cloudPull(){
       ranks[t] = [...srv, ...(ranks[t] || []).filter(r => !have.has(r.k))];
     }
     meta = {...meta, ...(data.meta || {})};
-    lists = {heard:[...new Set([...(data.lists?.heard || []), ...lists.heard])], nope:[...new Set([...(data.lists?.nope || []), ...lists.nope])], vibes:mergeVibes(data.lists?.vibes, lists.vibes), soundEdits:{...(data.lists?.soundEdits || {}), ...(lists.soundEdits || {})}};
+    lists = {heard:[...new Set([...(data.lists?.heard || []), ...lists.heard])], nope:[...new Set([...(data.lists?.nope || []), ...lists.nope])], vibes:mergeVibes(data.lists?.vibes, lists.vibes), soundEdits:{...(data.lists?.soundEdits || {}), ...(lists.soundEdits || {})}, taste:((data.lists?.taste?.at || 0) >= (lists.taste?.at || 0) ? data.lists?.taste : lists.taste) || null};
   }
   LS.set('ranks', ranks); LS.set('meta', meta); LS.set('lists', lists);
   if (!data || firstHere || dirty) await cloudPush(); else LS.set('synced_' + user.id, true);
@@ -772,6 +800,7 @@ async function loadUpdates(force){
     for (const p of PL){ if (p[0] < from) continue; const n = String(p[3]).split(', ')[0]; byArtist.set(n, (byArtist.get(n) || 0) + p[1]); }
     [...byArtist.entries()].filter(x => x[1] >= 10 * 60e3).sort((x, y) => y[1] - x[1]).slice(0, 300)
       .forEach(([n, ms], i) => like(n, '', Math.max(5, 60 - i / 5), true));
+    Object.values(taste().artists || {}).forEach(a => like(a.name, '', Math.min(40, 6 + a.c * 2), false, 'In your playlists'));
     const blockedIds = new Set(lists.nope.filter(k => k.startsWith('artist:')).map(k => k.slice(7)));
     for (const [k, v] of liked) if (v.id && blockedIds.has(v.id)) liked.delete(k);
     if (!liked.size) throw new Error('Listen a bit more on Spotify or rank a few artists first, so there’s a taste to match.');
@@ -1106,6 +1135,146 @@ async function saveVibeToSpotify(v){
     toast(fresh ? `Made "${v.name}" on Spotify` : `Updated "${v.name}" on Spotify`);
   }catch(e){ st.vmsg = {err:e.message}; if (/403|scope|permission|insufficient/i.test(e.message)) st.vmsg.scope = true; }
   finally{ st.vsaving = false; render(); }
+}
+
+/* ---------- your library: everything you've played, plus what's next ---------- */
+// Song details from your playlists and lookups (album, Spotify ID). Kept on this device; it only helps grouping.
+let SMETA = null, smetaVer = 0, smetaT;
+async function smeta(){ if (!SMETA){ try{ SMETA = (await IDB.get('smeta')) || {}; }catch{ SMETA = {}; } } return SMETA; }
+function saveSmeta(){ smetaVer++; clearTimeout(smetaT); smetaT = setTimeout(() => IDB.set('smeta', SMETA).catch(() => {}), 600); }
+const skOf = (name, artist) => norm(name) + '|' + norm(String(artist || '').split(', ')[0]);
+const taste = () => lists.taste || {artists:{}, n:0, playlists:0};
+function nameArtistMap(){
+  const m = new Map(), add = a => { if (a?.name && a.id && !m.has(norm(a.name))) m.set(norm(a.name), {id:a.id, img:a.img || pickImg(a.images), genres:a.genres}); };
+  ['short_term','medium_term','long_term'].forEach(r => (st.top[r]?.artists || []).forEach(add));
+  Object.values(meta).forEach(it => { if (it?.type === 'artist') add(it); else (it?.artists || []).forEach(add); });
+  Object.values(TM).forEach(t => (t?.artists || []).forEach(add));
+  Object.values(SMETA || {}).forEach(t => (t?.artists || []).forEach(add));
+  return m;
+}
+let LIBC = null;
+function libData(){
+  const ver = (PL?.length || 0) + ':' + smetaVer + ':' + Object.keys(TM).length + ':' + ranks.track.length + ranks.album.length + ranks.artist.length;
+  if (LIBC && LIBC.ver === ver) return LIBC;
+  const songs = new Map();
+  for (const p of PL || []){
+    if (p[1] < 30000) continue;
+    const sk = skOf(p[2], p[3]);
+    let e = songs.get(sk);
+    if (!e){ e = {sk, name:p[2], sub:p[3], id:'', img:'', aid:'', c:0, ms:0, last:0}; songs.set(sk, e); }
+    e.c++; e.ms += p[1]; e.id ||= p[4]; e.img ||= p[5]; e.aid ||= p[6]; if (p[0] > e.last) e.last = p[0];
+  }
+  for (const e of songs.values()){
+    const m = SMETA?.[e.sk], t = TM[(e.name + '|' + e.sub).toLowerCase()];
+    e.id ||= m?.id || t?.id || ''; e.img ||= m?.img || t?.img || ''; e.album = m?.album || null; e.albumId = m?.albumId || null; e.albumImg = m?.albumImg || '';
+  }
+  const songList = [...songs.values()].sort((a, b) => b.c - a.c || b.ms - a.ms);
+  const NA = nameArtistMap();
+  const arts = new Map();
+  for (const e of songList){
+    const an = String(e.sub).split(', ')[0], k = norm(an);
+    let a = arts.get(k); if (!a){ a = {name:an, n:0, c:0, ms:0, id:e.aid}; arts.set(k, a); }
+    a.n++; a.c += e.c; a.ms += e.ms; a.id ||= e.aid;
+  }
+  for (const [k, a] of arts){ const x = NA.get(k); a.id ||= x?.id || ''; a.img = x?.img || ''; }
+  const artistList = [...arts.values()].sort((a, b) => b.n - a.n || b.ms - a.ms);
+  const albs = new Map(); let unknown = 0;
+  for (const e of songList){
+    if (!e.album){ unknown++; continue; }
+    const artist = String(e.sub).split(', ')[0], ak = norm(e.album) + '|' + norm(artist);
+    let a = albs.get(ak); if (!a){ a = {ak, name:e.album, artist, id:e.albumId, n:0, c:0, img:e.albumImg || e.img}; albs.set(ak, a); }
+    a.n++; a.c += e.c; a.id ||= e.albumId; a.img ||= e.albumImg || e.img;
+  }
+  const albumList = [...albs.values()].sort((a, b) => b.n - a.n || b.c - a.c);
+  return LIBC = {ver, songs, songList, arts, artistList, albs, albumList, unknown, NA};
+}
+const songItem = e => e.id
+  ? {type:'track', id:e.id, k:'track:' + e.id, name:e.name, sub:e.sub, img:e.img, url:'https://open.spotify.com/track/' + e.id, artists:e.aid ? [{id:e.aid, name:String(e.sub).split(', ')[0]}] : []}
+  : {type:'track', id:'', k:'song:' + e.sk, name:e.name, sub:e.sub, img:e.img, artists:[]};
+const artistItem = (a, sub) => ({type:'artist', id:a.id || '', k:a.id ? 'artist:' + a.id : 'artist-n:' + norm(a.name), name:a.name, sub:sub ?? '', img:a.img || '', url:a.id ? 'https://open.spotify.com/artist/' + a.id : '', genres:a.genres || []});
+const albumItem = a => ({type:'album', id:a.id || '', k:a.id ? 'album:' + a.id : 'album-n:' + a.ak, name:a.name, sub:a.artist, img:a.img || '', url:a.id ? 'https://open.spotify.com/album/' + a.id : '', artists:[]});
+
+// Look up albums for your most played songs, a batch at a time.
+let albBusy = false;
+async function fillAlbums(limit = 40){
+  if (albBusy) return; albBusy = true;
+  try{
+    await smeta();
+    const L = libData();
+    const todo = L.songList.filter(e => !e.album && !(SMETA[e.sk] && SMETA[e.sk].tried)).slice(0, limit);
+    await pool(todo, 2, async e => {
+      try{
+        let t;
+        if (e.id){ t = await capi('/tracks/' + e.id, 24 * 30); }
+        else { const c = x => String(x).replace(/"/g, ''); const j = await capi(`/search?type=track&limit=1&q=${encodeURIComponent(`track:"${c(e.name)}" artist:"${c(String(e.sub).split(', ')[0])}"`)}`, 24 * 30); t = j.tracks?.items?.[0]; }
+        SMETA[e.sk] = t ? {...(SMETA[e.sk] || {}), id:t.id, img:pickImg(t.album?.images), album:t.album?.name || null, albumId:t.album?.id || null, albumImg:pickImg(t.album?.images), artists:t.artists.map(a => ({id:a.id, name:a.name})), tried:true}
+                       : {...(SMETA[e.sk] || {}), tried:true};
+      }catch(err){ if (/limiting|session/.test(err.message)) throw err; SMETA[e.sk] = {...(SMETA[e.sk] || {}), tried:true}; }
+    });
+  }catch{}
+  finally{ saveSmeta(); albBusy = false; if (st.tab === 'library') render(); }
+}
+// Turn a name-only song, artist or album into the real Spotify one.
+async function resolveItem(it){
+  const c = x => String(x).replace(/"/g, '');
+  if (it.type === 'track'){
+    const j = await capi(`/search?type=track&limit=1&q=${encodeURIComponent(`track:"${c(it.name)}" artist:"${c(firstArtist(it))}"`)}`, 24 * 30);
+    const t = j.tracks?.items?.[0]; return t ? fromTrack(t) : null;
+  }
+  if (it.type === 'artist'){
+    const j = await capi(`/search?type=artist&limit=5&q=${encodeURIComponent(it.name)}`, 24 * 30);
+    const a = (j.artists?.items || []).find(x => x && norm(x.name) === norm(it.name)) || j.artists?.items?.[0]; return a ? fromArtist(a) : null;
+  }
+  const j = await capi(`/search?type=album&limit=1&q=${encodeURIComponent(`album:"${c(it.name)}" artist:"${c(it.sub)}"`)}`, 24 * 30);
+  const a = j.albums?.items?.[0]; return a ? fromAlbum(a) : null;
+}
+
+// Recommendations at the bottom of each list
+function tasteWeight(name){ return taste().artists?.[norm(name)]?.c || 0; }
+async function libRecs(type){
+  const R = st.librec[type] = {busy:true, items:[], err:null};
+  if (st.tab === 'library') render();
+  const soft = e => { if (/limiting|session/.test(e.message)) throw e; };
+  try{
+    for (const r of ['medium_term','long_term']) if (!st.top[r]) await loadTop(r).catch(() => {});
+    const L = libData(), NA = L.NA;
+    const gw = new Map();
+    ['short_term','medium_term','long_term'].forEach(r => (st.top[r]?.artists || []).forEach((a, i) => (a.genres || []).forEach(g => gw.set(g, (gw.get(g) || 0) + (50 - i)))));
+    const topG = [...gw.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(x => x[0]);
+    const heardArtist = name => L.arts.has(norm(name));
+    const favs = L.artistList.slice(0, 8);
+    const plArtists = Object.values(taste().artists || {}).filter(a => !heardArtist(a.name)).sort((a, b) => b.c - a.c);
+    const affinity = name => { const a = L.arts.get(norm(name)); return (a ? Math.log2(1 + a.n) * 2 : 0) + Math.min(6, tasteWeight(name)); };
+    const out = new Map();
+    if (type === 'track'){
+      const add = (t, why, bonus = 0) => { if (!t?.id) return; const it = fromTrack(t), sk = skOf(it.name, firstArtist(it));
+        if (L.songs.has(sk) || out.has(sk) || SMETA?.[sk]?.pl) return;
+        const g = (artistGenres(t.artists[0]?.id) || NA.get(norm(firstArtist(it)))?.genres || []);
+        out.set(sk, {...it, why, score:affinity(firstArtist(it)) + bonus + g.filter(x => gw.has(x)).length}); };
+      for (const a of favs.slice(0, 5)){ try{ const j = await capi(`/search?type=track&limit=10&q=${encodeURIComponent(`artist:"${a.name.replace(/"/g, '')}"`)}`, 24); (j.tracks?.items || []).forEach(t => { if (t && norm(t.artists[0]?.name) === norm(a.name)) add(t, `More from ${a.name}, one of your most played`, 2); }); }catch(e){ soft(e); } }
+      for (const a of plArtists.slice(0, 3)){ try{ const j = await capi(`/search?type=track&limit=10&q=${encodeURIComponent(`artist:"${a.name.replace(/"/g, '')}"`)}`, 24); (j.tracks?.items || []).forEach(t => { if (t && norm(t.artists[0]?.name) === norm(a.name)) add(t, `${a.name} is in your playlists`, 1); }); }catch(e){ soft(e); } }
+      for (const g of topG.slice(0, 3)) for (const off of [0, 10]){ try{ const j = await capi(`/search?type=track&limit=10&offset=${off}&q=${encodeURIComponent(`genre:"${g}"`)}`, 24); (j.tracks?.items || []).forEach(t => add(t, `Fits ${titleCase(g)}, one of your top genres`)); }catch(e){ soft(e); } }
+    } else if (type === 'artist'){
+      const add = (a, why, bonus) => { if (!a?.id || heardArtist(a.name) || lists.nope.includes('artist:' + a.id)) return; const k = norm(a.name); const p = out.get(k);
+        const score = bonus + (a.genres || []).filter(x => gw.has(x)).length + Math.min(8, tasteWeight(a.name) * 2);
+        if (!p || p.score < score) out.set(k, {...fromArtist(a), why:p && p.why.includes('playlists') ? p.why : why, score:Math.max(score, p?.score || 0)}); };
+      for (const pa of plArtists.slice(0, 10)){ try{ const j = await capi(`/search?type=artist&limit=3&q=${encodeURIComponent(pa.name)}`, 24 * 7); const a = (j.artists?.items || []).find(x => x && norm(x.name) === norm(pa.name)); if (a) add(a, `In your playlists (${pa.c} song${pa.c === 1 ? '' : 's'}) but you haven’t played them`, 6); }catch(e){ soft(e); } }
+      for (const g of topG) for (const off of [0, 10]){ try{ const j = await capi(`/search?type=artist&limit=10&offset=${off}&q=${encodeURIComponent(`genre:"${g}"`)}`, 24); (j.artists?.items || []).forEach(a => add(a, `Makes ${titleCase(g)}, one of your top genres`, 1)); }catch(e){ soft(e); } }
+      for (const f of favs.slice(0, 6)){ try{ const j = await capi(`/search?type=track&limit=10&q=${encodeURIComponent(`artist:"${f.name.replace(/"/g, '')}"`)}`, 24);
+        (j.tracks?.items || []).forEach(t => { if (!t || norm(t.artists[0]?.name) !== norm(f.name)) return; t.artists.slice(1).forEach(x => add({...x, genres:[]}, `Has worked with ${f.name}`, 3)); }); }catch(e){ soft(e); } }
+    } else {
+      const heardAlb = a => L.albs.has(norm(a.name) + '|' + norm(a.artists?.[0]?.name));
+      for (const a of favs.filter(a => !a.id)){
+        try{ const j = await capi(`/search?type=artist&limit=3&q=${encodeURIComponent(a.name)}`, 24 * 7); const x = (j.artists?.items || []).find(y => y && norm(y.name) === norm(a.name)); if (x) a.id = x.id; }catch(e){ soft(e); }
+      }
+      const sources = favs.filter(a => a.id).slice(0, 8).map(a => [a, `By ${a.name}, you’ve played ${a.n} of their songs`, Math.log2(1 + a.n) * 2]);
+      for (const [a, why, w] of sources){ try{ const j = await capi(`/artists/${a.id}/albums?include_groups=album&limit=10`, 24 * 3);
+        (j.items || []).forEach(al => { if (!al || heardAlb(al) || out.has(al.id)) return; out.set(al.id, {...fromAlbum(al), why, score:w + (Number(String(al.release_date).slice(0, 4)) || 2000) / 1000}); }); }catch(e){ soft(e); } }
+    }
+    R.items = [...out.values()].sort((a, b) => b.score - a.score).slice(0, 25);
+    R.ts = Date.now();
+  }catch(e){ R.err = e.message; }
+  finally{ R.busy = false; if (st.tab === 'library') render(); }
 }
 
 /* ---------- views ---------- */
@@ -1665,7 +1834,11 @@ function infoSheet(){
   const it = itemOf(st.info); if (!it) return '';
   const isT = it.type === 'track', t = tierOf(it.k);
   if (!st.plReady) loadPlays().then(renderSheet);
-  if (infoBusy !== it.k){
+  if (!it.id && infoBusy !== 'r:' + it.k){
+    infoBusy = 'r:' + it.k;
+    resolveItem(it).then(real => { if (real && st.info === it.k){ seen[real.k] = real; st.info = real.k; renderSheet(); } }).catch(() => {});
+  }
+  else if (infoBusy !== it.k && it.id){
     infoBusy = it.k;
     const jobs = [];
     if (isT && it.id) jobs.push(fetchFeatures([it.id]));
@@ -1702,12 +1875,60 @@ function infoSheet(){
     <div class="sh-row" style="margin-top:18px"><button class="btn" data-act="close">Close</button></div>
   </div>`;
 }
+function libRow(it, pos, big, small, extra){
+  seen[it.k] = it; const t = tierOf(it.k);
+  return `<li class="row"><span class="pos">${pos}</span>${art(it)}
+    <button class="songbtn" data-act="info" data-k="${esc(it.k)}"><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.sub)}</div>${extra ? `<div class="why2">${esc(extra)}</div>` : ''}</button>
+    <span class="rt">${t ? `<span class="tierchip t-${t}">${t}</span>` : ''}${big !== '' ? `<span class="hrs">${big}<small>${small}</small></span>` : ''}</span></li>`;
+}
+function viewLibrary(){
+  const type = st.libType;
+  if (!st.plReady){ loadPlays().then(render); return `<section class="wrap"><h1 class="page-title">Library</h1><p class="muted">Loading…</p></section>`; }
+  if (!SMETA){ smeta().then(render); }
+  const L = libData(), q = norm(st.libQ), show = st.libShow;
+  const match = (...xs) => !q || xs.some(x => norm(x).includes(q));
+  let rows = [], total = 0, note = '';
+  if (type === 'track'){
+    const list = L.songList.filter(e => match(e.name, e.sub)); total = list.length;
+    rows = list.slice(0, show).map((e, i) => libRow(songItem(e), i + 1, e.c, e.c === 1 ? 'play' : 'plays'));
+    note = `${L.songList.length.toLocaleString()} songs you’ve played, most played first.`;
+  } else if (type === 'artist'){
+    const list = L.artistList.filter(a => match(a.name)); total = list.length;
+    rows = list.slice(0, show).map((a, i) => libRow(artistItem(a, `${fmtDur(a.ms)} listened`), i + 1, a.n, a.n === 1 ? 'song' : 'songs'));
+    note = `${L.artistList.length.toLocaleString()} artists, ordered by how many different songs of theirs you’ve played.`;
+  } else {
+    const list = L.albumList.filter(a => match(a.name, a.artist)); total = list.length;
+    rows = list.slice(0, show).map((a, i) => libRow(albumItem(a), i + 1, a.n, a.n === 1 ? 'song' : 'songs'));
+    note = `${L.albumList.length.toLocaleString()} albums, ordered by how many different songs you’ve played from each.`;
+    if (L.unknown){
+      note += ` Still matching ${L.unknown.toLocaleString()} songs to their albums${albBusy ? '…' : '.'}`;
+      if (!albBusy && L.songList.some(e => !e.album && !(SMETA?.[e.sk]?.tried))) setTimeout(() => fillAlbums(40), 300);
+    }
+  }
+  const R = st.librec[type];
+  if (!q && (!R || (!R.busy && !R.ts && !R.err))) setTimeout(() => libRecs(type), 0);
+  const recs = q ? '' : !R || R.busy ? '<p class="muted">Finding new ones you’d like…</p>'
+    : R.err ? `<p class="err">${esc(R.err)}</p><button class="btn" data-act="lib-recs">Try again</button>`
+    : R.items.length ? `<ol class="list">${R.items.map((it, i) => libRow(it, i + 1, '', '', it.why)).join('')}</ol><div class="foot"><span>Based on what you play${taste().n ? ' and your playlists' : ''}.</span><button class="btn" data-act="lib-recs">Refresh</button></div>`
+    : '<p class="muted">Nothing new to suggest right now.</p>';
+  const noun = {track:'songs', artist:'artists', album:'albums'}[type];
+  return `<section class="wrap">
+    <h1 class="page-title">Library</h1>
+    <p class="lede">Everything you’ve listened to, then new ${noun} you’d probably like.</p>
+    ${seg('libType', [['track','Songs'],['album','Albums'],['artist','Artists']])}
+    <div class="search"><input id="libq" type="search" value="${esc(st.libQ)}" placeholder="Filter your ${noun}" aria-label="Filter"></div>
+    <p class="note">${note}</p>
+    ${rows.length ? `<ol class="list">${rows.join('')}</ol>` : `<p class="muted">${q ? 'No matches.' : 'Nothing here yet. Import your Spotify history in Stats to fill this in.'}</p>`}
+    ${total > show ? `<div class="actions" style="margin:14px 0"><button class="btn" data-act="lib-more">Show more (${(total - show).toLocaleString()} left)</button></div>` : ''}
+    ${q ? '' : `<h2 class="h2" style="margin-top:34px">${type === 'track' ? 'Songs' : type === 'album' ? 'Albums' : 'Artists'} you haven’t played yet</h2>${recs}`}
+  </section>`;
+}
 function render(){
   const connected = (CLOUD ? !!user : !!getCid()) && !!LS.get('tok');
   $('#nav').hidden = !connected; $('#signout').hidden = !connected;
   if (!connected){ $('#app').innerHTML = viewSetup(); renderSheet(); return; }
   document.querySelectorAll('#nav button').forEach(b => b.dataset.tab === st.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
-  $('#app').innerHTML = ({top:viewTop, rank:viewRank, vibes:viewVibes, discover:viewDisc, updates:viewUpd, stats:viewStats}[st.tab] || viewTop)();
+  $('#app').innerHTML = ({library:viewLibrary, top:viewTop, rank:viewRank, vibes:viewVibes, discover:viewDisc, updates:viewUpd, stats:viewStats}[st.tab] || viewTop)();
   renderSheet();
   if (st.tab === 'top' && !st.top[st.range] && !st.topBusy && !st.topErr) fetchTop();
   pollRecent();
@@ -1720,7 +1941,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act;
   if (a === 'tab'){ st.tab = b.dataset.tab; LS.set('tab', st.tab); st.sheet = null; render(); window.scrollTo(0, 0); }
-  else if (a === 'set'){ st[b.dataset.key] = b.dataset.val; if (['disc','sortBy','statSort'].includes(b.dataset.key)) LS.set(b.dataset.key, b.dataset.val); if (b.dataset.key === 'range') st.topErr = null; render(); }
+  else if (a === 'set'){ if (b.dataset.key === 'libType'){ st.libShow = 100; st.libQ = ''; } st[b.dataset.key] = b.dataset.val; if (['disc','sortBy','statSort'].includes(b.dataset.key)) LS.set(b.dataset.key, b.dataset.val); if (b.dataset.key === 'range') st.topErr = null; render(); }
   else if (a === 'open'){ st.add = null; st.sheet = b.dataset.k; renderSheet(); }
   else if (a === 'addto') openAdd(b.dataset.t);
   else if (a === 'add-close'){ st.add = null; render(); }
@@ -1738,6 +1959,8 @@ document.addEventListener('click', e => {
   else if (a === 'close' && st.info && (st.snd || st.vpick)){ st.snd = null; st.vpick = null; st.sndEdit = false; renderSheet(); }
   else if (a === 'close'){ st.sheet = null; st.vedit = null; st.vpick = null; st.snd = null; st.info = null; st.infoRank = false; renderSheet(); }
   else if (a === 'info'){ st.add = null; st.sheet = null; st.vpick = null; st.snd = null; st.info = b.dataset.k; st.infoRank = !!b.dataset.rank; infoBusy = ''; renderSheet(); }
+  else if (a === 'lib-more'){ st.libShow += 100; render(); }
+  else if (a === 'lib-recs'){ libRecs(st.libType); }
   else if (a === 'info-rank'){ st.infoRank = !st.infoRank; renderSheet(); }
   else if (a === 'ipick'){ const it = itemOf(st.info); if (it){ setTier(it, b.dataset.t); toast(`Ranked ${b.dataset.t}`); render(); } }
   else if (a === 'iunrank'){ const it = itemOf(st.info); if (it){ setTier(it, null); toast('Ranking removed'); render(); } }
@@ -1834,6 +2057,7 @@ document.addEventListener('click', e => {
   else if (a === 'refresh-upd'){ st.updErr = null; loadUpdates(true); }
 });
 document.addEventListener('input', e => {
+  if (e.target.id === 'libq'){ st.libQ = e.target.value; st.libShow = 100; const pos = e.target.selectionStart; render(); const el = $('#libq'); if (el){ el.focus(); try{ el.setSelectionRange(pos, pos); }catch{} } return; }
   if (e.target.id?.startsWith('sl-')){ const k = e.target.dataset.k, v = Number(e.target.value); const out = $('#slv-' + k); if (out) out.textContent = k === 'tempo' ? Math.round(v) + ' BPM' : Math.round(v * 100); return; }
   if (e.target.id === 'addq' && st.add){ st.add.q = e.target.value; addSearch(); }
 });
@@ -1854,7 +2078,7 @@ document.addEventListener('change', async e => {
   st.importMsg = {text:'Reading your history\u2026'}; render();
   try{
     const r = await importFiles([...e.target.files]);
-    st.importMsg = {text:`Added ${r.added.toLocaleString()} plays from ${r.files} file${r.files === 1 ? '' : 's'}, going back to ${fmtDay(r.from)}.`};
+    st.importMsg = {text:(r.files ? `Added ${r.added.toLocaleString()} plays from ${r.files} file${r.files === 1 ? '' : 's'}, going back to ${fmtDay(r.from)}.` : '') + (r.pl ? ` Read ${r.pl.playlists} playlists and ${r.pl.songs.toLocaleString()} saved songs to improve suggestions (they don\u2019t change your stats).` : '')};
   }catch(err){ st.importMsg = {text:err.message, err:true}; }
   render();
 });
