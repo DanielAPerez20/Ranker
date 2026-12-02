@@ -215,11 +215,35 @@ nav button[aria-current=page]{color:var(--accent)}
 .subnav-in{max-width:640px;margin:0 auto;padding:0 18px;display:flex;gap:22px;overflow-x:auto;scrollbar-width:none}
 .subnav button{border:0;background:none;padding:12px 0 10px;font:600 15px Figtree,system-ui,sans-serif;color:var(--muted);border-bottom:2.5px solid transparent;cursor:pointer;white-space:nowrap}
 .subnav button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent)}
+.ico{position:relative;display:inline-flex}
+.badge{position:absolute;top:-4px;right:-10px;min-width:17px;height:17px;border-radius:9px;background:var(--S);color:#2B1A00;font-size:10px;font-weight:700;display:grid;place-items:center;padding:0 4px}
+.badge[hidden]{display:none}
+.badge2{display:inline-grid;place-items:center;min-width:18px;height:18px;border-radius:9px;background:var(--S);color:#2B1A00;font-size:11px;font-weight:700;padding:0 5px;vertical-align:2px}
+.codecard{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin:8px 0 12px}
+.code{font:800 30px "Bricolage Grotesque",sans-serif;letter-spacing:.1em}
+.frow{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;padding:10px 0;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;color:inherit;cursor:pointer;font:inherit}
+.frow .art{width:52px;height:52px}
+.chev{color:var(--accent);font-weight:700;font-size:18px}
+.fhead{display:grid;grid-template-columns:76px minmax(0,1fr);gap:16px;align-items:center;margin:10px 0 4px}
+.fhead .art{width:76px;height:76px}
+.ftiers{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
+.ftier{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;padding:2px 9px 2px 3px;border-radius:999px;background:var(--bg);border:1px solid var(--line)}
+.ftier .tierchip{min-width:20px;height:20px;font-size:12px}
+.both{display:grid;grid-template-columns:auto auto;gap:2px 6px;align-items:center;font-size:12px;color:var(--muted);text-align:left}
+.rec{padding:14px 0;border-bottom:1px solid var(--line)}
+.rec-top{display:grid;grid-template-columns:52px minmax(0,1fr);gap:12px;align-items:start}
+.rec.new .name::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent);margin-right:6px;vertical-align:middle}
+.from{font-size:13px;color:var(--muted);margin-top:3px}
+.recnote{margin:10px 0 0 64px;font-style:italic}
+.recacts{margin:10px 0 0 64px;align-items:center}
+.nm{display:flex;align-items:center;gap:6px;min-width:0}
+.nt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.gtag{flex:none;font-size:11px;font-weight:600;line-height:1;padding:3px 7px;border-radius:999px;background:var(--bg);border:1px solid var(--line);color:var(--muted)}
 </style>
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v37</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v38</small></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button></span>
 </header>
 <main id="app"></main>
@@ -228,6 +252,7 @@ nav button[aria-current=page]{color:var(--accent)}
   <button data-act="sec" data-sec="rank"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="4" rx="1"/><rect x="3" y="10" width="13" height="4" rx="1"/><rect x="3" y="16" width="8" height="4" rx="1"/></svg>Rank</button>
   <button data-act="sec" data-sec="vibes"><svg viewBox="0 0 24 24"><path d="M3 9c2-3 4-3 6 0s4 3 6 0 4-3 6 0M3 15c2-3 4-3 6 0s4 3 6 0 4-3 6 0"/></svg>Vibes</button>
   <button data-act="sec" data-sec="explore"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>Explore</button>
+  <button data-act="sec" data-sec="friends"><span class="ico"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.8"/><path d="M17.5 14.6c2.2.4 3.6 2 4 4.4"/></svg><span id="frbadge" class="badge" hidden></span></span>Friends</button>
 </nav>
 <div id="sheet" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
@@ -276,7 +301,7 @@ const TW = {S:5, A:4, B:3, C:2, D:0};
 const NOUN = {artist:'artist', album:'album', track:'song'};
 const st = { tab: LS.get('tab','top'), topType:'artist', range:'medium_term', rankType:'artist', disc:['track','album','artist'].includes(LS.get('disc')) ? LS.get('disc') : 'track', genres:LS.get('genres', []), moreGenres:false, days:'7',
   top:{}, topBusy:false, topErr:null, busy:false, err:null, result:null, upd:LS.get('upd2',null), updBusy:false, updErr:null,
-  sheet:null, search:null, q:'', vibeOpen:LS.get('vibeOpen', null), vtab:'songs', vsug:{}, snd:null, sndEdit:false, info:null, infoRank:false, vsnd:null, vlearn:{}, libType:'track', libQ:'', libGenres:LS.get('libGenres', []), moreLibGenres:false, libShow:100, librec:{}, vedit:null, vpick:null, vmsg:null, vsaving:false, rankGenres:LS.get('rankGenres', []), moreRankGenres:false, newKind:'song', newDays:'7', statRange:'7', sortBy:LS.get('sortBy','hours'), statSort:LS.get('statSort','hours'), plReady:false, polling:false, importMsg:null, resolving:false };
+  sheet:null, search:null, q:'', vibeOpen:LS.get('vibeOpen', null), vtab:'songs', vsug:{}, snd:null, sndEdit:false, info:null, infoRank:false, vsnd:null, vlearn:{}, sendK:null, friendOpen:null, frType:'artist', frVibe:null, frConfirm:null, recView:'inbox', libType:'track', libQ:'', libGenres:LS.get('libGenres', []), moreLibGenres:false, libShow:100, librec:{}, vedit:null, vpick:null, vmsg:null, vsaving:false, rankGenres:LS.get('rankGenres', []), moreRankGenres:false, newKind:'song', newDays:'7', statRange:'7', sortBy:LS.get('sortBy','hours'), statSort:LS.get('statSort','hours'), plReady:false, polling:false, importMsg:null, resolving:false };
 let meta = LS.get('meta', {});
 let ranks = LS.get('ranks', {artist:[], album:[], track:[]});
 let lists = LS.get('lists', {heard:[], nope:[]});
@@ -614,7 +639,7 @@ async function cloudPush(){
   try{ ({error} = await within(sb.from('user_data').upsert({user_id:user.id, ranks, meta:m, lists, updated_at:new Date().toISOString()}))); }
   catch(e){ error = e; }
   if (error){ console.warn('save failed', error); setSync('error', friendlySyncError(error.message), [error.code, error.message, error.hint].filter(Boolean).join(' \u00b7 ')); return false; }
-  LS.set('dirty', false); LS.set('synced_' + user.id, true); LS.set('pulledAt', Date.now()); setSync('saved');
+  LS.set('dirty', false); LS.set('synced_' + user.id, true); LS.set('pulledAt', Date.now()); setSync('saved'); schedulePublish();
   return true;
 }
 async function cloudPull(){
@@ -1496,7 +1521,7 @@ async function pumpArt(){
 function row(it, pos, extra, extra2){
   seen[it.k] = it; const t = tierOf(it.k);
   return `<li class="row ${pos ? '' : 'nopos'}">${pos ? `<span class="pos">${pos}</span>` : ''}${art(it)}
-    <button class="songbtn" data-act="info" data-k="${esc(it.k)}"><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.sub)}</div>${extra ? `<div class="sub">${esc(extra)}</div>` : ''}${extra2 ? `<div class="sub">${esc(extra2)}</div>` : ''}</button>
+    <button class="songbtn" data-act="info" data-k="${esc(it.k)}">${nameHtml(it)}<div class="sub">${esc(it.sub)}</div>${extra ? `<div class="sub">${esc(extra)}</div>` : ''}${extra2 ? `<div class="sub">${esc(extra2)}</div>` : ''}</button>
     <button class="tierbtn" ${t ? `data-t="${t}"` : ''} data-act="info" data-rank="1" data-k="${esc(it.k)}" aria-label="${t ? 'Ranked ' + t + ', change rank for' : 'Rank'} ${esc(it.name)}">${t || '+'}</button></li>`;
 }
 function seg(key, opts, cls = ''){
@@ -1565,7 +1590,7 @@ function topRow(it, pos, ms, extra){
   seen[it.k] = it;
   const h = ms == null ? '' : ms < 60000 ? '—' : fmtDur(ms);
   return `<li class="row"><span class="pos">${pos}</span>${art(it)}
-    <button class="songbtn" data-act="info" data-k="${esc(it.k)}"><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.sub)}</div>${extra ? `<div class="sub">${esc(extra)}</div>` : ''}</button>
+    <button class="songbtn" data-act="info" data-k="${esc(it.k)}">${nameHtml(it)}<div class="sub">${esc(it.sub)}</div>${extra ? `<div class="sub">${esc(extra)}</div>` : ''}</button>
     <span class="rt"><span class="hrs">${h}${h && h !== '—' ? '<small>listened</small>' : ''}</span>${it.type === 'track' && it.id ? `<button class="vbtn" data-act="vpick" data-k="${esc(it.k)}" aria-label="Add ${esc(it.name)} to a vibe">＋</button>` : ''}</span></li>`;
 }
 function viewTop(){
@@ -1605,6 +1630,20 @@ function artistGenres(id){
   return null;
 }
 const GN = LS.get('gnames', {});
+// Songs show their genre next to the title; missing ones are looked up after each redraw.
+const NEED_G = new Map(), GTRIED = new Set();
+function nameHtml(it){
+  let tag = '';
+  if (it && it.type === 'track'){ const g = itemGenres(it); if (g.length) tag = `<span class="gtag">${esc(titleCase(g[0]))}</span>`; else if (!GTRIED.has(it.k)) NEED_G.set(it.k, it); }
+  return `<div class="name nm"><span class="nt">${esc(it?.name || '')}</span>${tag}</div>`;
+}
+function fillNeededGenres(){
+  if (!NEED_G.size) return;
+  const items = [...NEED_G.values()].slice(0, 40); NEED_G.clear(); items.forEach(it => GTRIED.add(it.k));
+  fillGenres(items);
+  const noIds = items.filter(it => !(it.artists || []).some(a => a.id));
+  if (noIds.length) fillGenreNames(noIds.map(firstArtist), 16);
+}
 function nameGenres(name, id){
   const g = id ? artistGenres(id) : null;
   if (g && g.length) return g;
@@ -1628,20 +1667,22 @@ async function fillGenreNames(names, max = 16){
       if (error){ st.gnOff = true; st.vibeDataMissing = true; break; }
       chunk.forEach((n, j) => { GN[norm(n)] = data?.results?.[j]?.genres || []; });
       LS.set('gnames', GN); LIBC = null;
-      if (['library','rank','vibes'].includes(st.tab)) render();
+      render();
     }
   }catch{ st.gnOff = true; }
   finally{ gnBusy = false; }
 }
 let genreFetching = false;
+const GIDTRIED = new Set();  // artists already looked up this visit, so a failed lookup isn't retried in a loop
 async function fillGenres(items){
   if (genreFetching) return;
-  const ids = [...new Set(items.flatMap(it => it.type === 'artist' ? [it.id] : (it.artists || []).map(a => a.id)))].filter(id => id && artistGenres(id) === null);
+  const ids = [...new Set(items.flatMap(it => it.type === 'artist' ? [it.id] : (it.artists || []).map(a => a.id)))].filter(id => id && artistGenres(id) === null && !GIDTRIED.has(id)).slice(0, 60);
   if (!ids.length) return;
+  ids.forEach(id => GIDTRIED.add(id));
   genreFetching = true;
   try{ await pool(ids.slice(0, 60), 2, async id => { try{ const a = await capi('/artists/' + id, 24 * 7); AG[id] = a.genres || []; }catch(e){ if (/limiting|session/.test(e.message)) throw e; } }); }catch{}
   LS.set('agenres', AG); genreFetching = false;
-  if (st.tab === 'rank') render();
+  render();
   const empty = items.filter(it => !itemGenres(it).length);
   if (empty.length) fillGenreNames(empty.flatMap(it => it.type === 'artist' ? [it.name] : (it.artists?.length ? it.artists.map(a => a.name) : [firstArtist(it)])));
 }
@@ -1816,9 +1857,9 @@ function localMatches(type, q){
 function pickRow(it){
   seen[it.k] = it;
   const vb = st.add?.vibeId && vibeById(st.add.vibeId);
-  if (vb){ const on = inVibe(vb, it); return `<button class="pick" data-act="add-pick" data-k="${esc(it.k)}">${art(it)}<div><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.sub)}</div></div><span class="go">${on ? '✓ Added' : 'Add'}</span></button>`; }
+  if (vb){ const on = inVibe(vb, it); return `<button class="pick" data-act="add-pick" data-k="${esc(it.k)}">${art(it)}<div>${nameHtml(it)}<div class="sub">${esc(it.sub)}</div></div><span class="go">${on ? '✓ Added' : 'Add'}</span></button>`; }
   const t = tierOf(it.k);
-  return `<button class="pick" data-act="add-pick" data-k="${esc(it.k)}">${art(it)}<div><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.sub)}</div></div>
+  return `<button class="pick" data-act="add-pick" data-k="${esc(it.k)}">${art(it)}<div>${nameHtml(it)}<div class="sub">${esc(it.sub)}</div></div>
     ${t ? `<span class="tierbtn" data-t="${t}" style="display:grid;place-items:center">${t}</span>` : '<span class="go">Add</span>'}</button>`;
 }
 let addSeq = 0, addTimer;
@@ -1836,7 +1877,7 @@ function renderAddResults(){
     else if (!loc.length) h += `<p class="muted">No matches. Try fewer words.</p>`;
   } else if (!loc.length) h = `<p class="muted">Start typing to search.</p>`;
   box.innerHTML = h;
-  observeArt();
+  observeArt(); setTimeout(fillNeededGenres, 400);
 }
 function addSearch(){
   clearTimeout(addTimer);
@@ -1878,12 +1919,13 @@ function renderSheet(){
   const act = document.activeElement, fid = act && real.contains(act) && act.id ? act.id : null;
   const fval = fid ? act.value : null, fsel = fid && act.selectionStart != null ? act.selectionStart : null;
   real.innerHTML = html; real._last = html; real.hidden = false;
-  observeArt();
+  observeArt(); setTimeout(fillNeededGenres, 400);
   if (!wasOpen){ real.classList.add('opening'); setTimeout(() => real.classList.remove('opening'), 300); }
   const np = real.querySelector('.panel'); if (np && wasOpen) np.scrollTop = top;
   if (fid){ const el = document.getElementById(fid); if (el){ if (fval != null && 'value' in el) el.value = fval; el.focus(); try{ if (fsel != null) el.setSelectionRange(fsel, fsel); }catch{} } }
 }
 function drawSheet(){
+  if (st.sendK){ const el = SBUF; el.hidden = false; el.innerHTML = sendSheet(); return; }
   if (st.vsnd){ const el = SBUF; el.hidden = false; el.innerHTML = vibeSoundSheet(); return; }
   if (st.vedit || st.vpick || st.snd){ const el = SBUF; el.hidden = false; el.innerHTML = st.vedit ? vibeEditSheet() : st.snd ? soundSheet() : vibePickSheet(); if (!el.innerHTML){ el.hidden = true; } return; }
   if (st.syncSheet){ const el = SBUF; el.hidden = false; el.innerHTML = `<div class="scrim" data-act="close"></div><div class="panel" role="dialog" aria-modal="true" aria-label="Saving">
@@ -1910,7 +1952,7 @@ function drawSheet(){
   el.hidden = false;
   el.innerHTML = `<div class="scrim" data-act="close"></div>
   <div class="panel" role="dialog" aria-modal="true" aria-label="Rank ${esc(it.name)}">
-    <div class="sh-head">${art(it)}<div><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.sub)}</div></div></div>
+    <div class="sh-head">${art(it)}<div>${nameHtml(it)}<div class="sub">${esc(it.sub)}</div></div></div>
     <div class="tierpick">${TIERS.map(t => `<button class="tp t-${t}" data-act="pick" data-t="${t}" aria-pressed="${cur === t}">${t}</button>`).join('')}</div>
     ${cur ? `<div class="sh-row"><button class="btn" data-act="move" data-dir="-1">Move up within ${cur}</button><button class="btn" data-act="move" data-dir="1">Move down</button></div>` : ''}
     <div class="sh-row">${it.url ? `<a class="btn primary" href="${esc(it.url)}" target="_blank" rel="noopener">Open in Spotify</a>` : ''}
@@ -1959,7 +2001,7 @@ function viewVibes(){
 function sugRow(c){
   seen[c.k] = c;
   return `<li class="srow">${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener" aria-label="Play ${esc(c.name)}">${art(c)}</a>` : art(c)}
-    <div><button class="songbtn" data-act="info" data-k="${esc(c.k)}"><div class="name">${esc(c.name)}</div><div class="sub">${esc(c.sub)}</div>${c.why ? `<div class="why2">${esc(c.why)}</div>` : ''}</button>
+    <div><button class="songbtn" data-act="info" data-k="${esc(c.k)}">${nameHtml(c)}<div class="sub">${esc(c.sub)}</div>${c.why ? `<div class="why2">${esc(c.why)}</div>` : ''}</button>
     <div class="actions"><button class="btn small primary" data-act="v-sug-add" data-k="${esc(c.k)}">Add</button><button class="btn small" data-act="v-sug-no" data-k="${esc(c.k)}">Not this vibe</button></div></div></li>`;
 }
 let vfeatBusy = false;
@@ -2007,7 +2049,7 @@ function viewVibe(v){
   }
   if (v.songs.length && !st.vlearn[v.id] && !st.vlearnBusy && !st.vlearnDone?.[v.id]){ st.vlearnBusy = true; (st.vlearnDone ||= {})[v.id] = true; vibeProfile(v, nameGenreMap()).catch(() => {}).finally(() => { st.vlearnBusy = false; if (st.tab === 'vibes') render(); }); }
   const songs = v.songs.length ? `<ul class="list">${v.songs.map(s => { seen[s.k] = s; const snd = songSound(s); return `<li class="row nopos">${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener" aria-label="Play ${esc(s.name)}">${art(s)}</a>` : art(s)}
-      <button class="songbtn" data-act="info" data-k="${esc(s.k)}" aria-label="More about ${esc(s.name)}"><div class="name">${esc(s.name)}</div><div class="sub">${esc(s.sub)}</div>${snd ? `<div class="why2">${esc(snd)}</div>` : ''}</button>
+      <button class="songbtn" data-act="info" data-k="${esc(s.k)}" aria-label="More about ${esc(s.name)}">${nameHtml(s)}<div class="sub">${esc(s.sub)}</div>${snd ? `<div class="why2">${esc(snd)}</div>` : ''}</button>
       <button class="xbtn" data-act="v-rm" data-k="${esc(s.k)}" aria-label="Remove ${esc(s.name)} from ${esc(v.name)}">×</button></li>`; }).join('')}</ul>
       <p class="note" style="margin-top:8px">Tap a song to see everything about it, including its sound, which you can fix if it’s wrong.</p>`
     : `<p class="muted">No songs yet. Tap Add songs, or use the ＋ button on any song in Top or Stats.</p>`;
@@ -2115,7 +2157,7 @@ function soundSheet(){
   const base = FEAT?.[it.id] || null, x = featOf(it.id), edited = !!soundEdits()[it.id];
   const cur = x || {}, editing = st.sndEdit || (!base && !edited && st.sndEdit !== false && false);
   const mid = (min, max) => (min + max) / 2;
-  const head = `<div class="sndtop">${art(it)}<div style="min-width:0"><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.sub)}</div></div>
+  const head = `<div class="sndtop">${art(it)}<div style="min-width:0">${nameHtml(it)}<div class="sub">${esc(it.sub)}</div></div>
     <button class="btn small ${editing ? 'primary' : ''}" data-act="snd-toggle">${editing ? 'Done editing' : 'Edit'}</button></div>`;
   const src = edited ? `<p class="note" style="margin:8px 0 0">Edited by you${base ? ' · the dashed outline is the original' : ''}.</p>`
     : base?.src === 'preview' ? `<p class="note" style="margin:8px 0 0">Estimated by Rotation from a 30-second preview (via ${base.via || 'Deezer'}), since the music data sites don’t have this song. It can be off, so tap Edit if it is.</p>`
@@ -2167,7 +2209,7 @@ function vibePickSheet(){
   if (!it) return '';
   return `<div class="scrim" data-act="close"></div>
   <div class="panel" role="dialog" aria-modal="true" aria-label="Add ${esc(it.name)} to vibes">
-    <div class="sh-head">${art(it)}<div><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.sub)}</div></div></div>
+    <div class="sh-head">${art(it)}<div>${nameHtml(it)}<div class="sub">${esc(it.sub)}</div></div></div>
     <div class="grp">Add to vibes</div>
     ${vibesTree().map(([v, d]) => { const on = inVibe(v, it); return `<button class="vtoggle" data-act="vpick-toggle" data-id="${esc(v.id)}" style="padding-left:${Math.min(d, 3) * 18}px">
       <span class="vdot" style="background:${esc(v.color)}"></span><span class="name">${esc(v.name)}</span><span class="check ${on ? 'on' : ''}">${on ? '✓' : ''}</span></button>`; }).join('') || '<p class="muted">No vibes yet. Make your first one below.</p>'}
@@ -2193,6 +2235,7 @@ function playStats(it){
 let infoBusy = '';
 function infoSheet(){
   const it = itemOf(st.info); if (!it) return '';
+  if (CLOUD && user && !FR.at && !FR.busy) setTimeout(() => loadFriends(), 0);
   const isT = it.type === 'track', t = tierOf(it.k);
   if (!st.plReady) loadPlays().then(renderSheet);
   if (!it.id && infoBusy !== 'r:' + it.k){
@@ -2225,7 +2268,9 @@ function infoSheet(){
       ${it.url ? `<a class="btn primary small" href="${esc(it.url)}" target="_blank" rel="noopener">Play on Spotify</a>` : ''}
       ${it.id || it.type !== 'track' ? `<button class="btn small" data-act="info-rank" aria-expanded="${!!st.infoRank}">${t ? 'Ranked ' + t + ' · change' : 'Rank'}</button>` : ''}
       ${isT && it.id ? '<button class="btn small" data-act="vpick" data-k="' + esc(it.k) + '">Add to vibe</button><button class="btn small" data-act="snd" data-k="' + esc(it.k) + '">Sound</button>' : ''}
+      ${CLOUD ? `<button class="btn small" data-act="send" data-k="${esc(it.k)}">Send to a friend</button>` : ''}
     </div>
+    ${friendsRanked(it).length ? `<div class="grp">Your friends ranked it</div>${friendTiers(it)}` : ''}
     ${rankBox}
     ${stats}
     ${inV.length ? `<div class="grp">In your vibes</div><div class="vchips">${inV.map(v => `<button class="vchip vlink" data-act="info-vibe" data-id="${esc(v.id)}"><span class="vdot" style="background:${esc(v.color)};width:8px;height:8px;margin-right:5px"></span>${esc(v.name)}</button>`).join('')}</div>` : ''}
@@ -2239,7 +2284,7 @@ function infoSheet(){
 function libRow(it, pos, big, small, extra){
   seen[it.k] = it; const t = tierOf(it.k);
   return `<li class="row"><span class="pos">${pos}</span>${art(it)}
-    <button class="songbtn" data-act="info" data-k="${esc(it.k)}"><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.sub)}</div>${extra ? `<div class="why2">${esc(extra)}</div>` : ''}</button>
+    <button class="songbtn" data-act="info" data-k="${esc(it.k)}">${nameHtml(it)}<div class="sub">${esc(it.sub)}</div>${extra ? `<div class="why2">${esc(extra)}</div>` : ''}</button>
     <span class="rt">${big !== '' ? `<span class="hrs">${big}<small>${small}</small></span>` : ''}<button class="tierbtn" ${t ? `data-t="${t}"` : ''} data-act="info" data-rank="1" data-k="${esc(it.k)}" aria-label="${t ? 'Ranked ' + t + ', change rank for' : 'Rank'} ${esc(it.name)}">${t || '+'}</button></span></li>`;
 }
 function viewLibrary(){
@@ -2295,17 +2340,229 @@ function viewLibrary(){
     ${q ? '' : `<h2 class="h2" style="margin-top:34px">${type === 'track' ? 'Songs' : type === 'album' ? 'Albums' : 'Artists'} you haven’t played yet</h2>${recs}`}
   </section>`;
 }
+/* ---------- friends ---------- */
+const FR = {list:LS.get('frcache', {}).list || [], recs:LS.get('frcache', {}).recs || [], at:0, busy:false, err:null, setup:false, remote:[], q:''};
+function friendCode(id){ let h = 2166136261; for (const ch of String(id)){ h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36).toUpperCase().padStart(6, '0').slice(-6); }
+function strHash(str){ let h = 2166136261; for (let i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + ':' + str.length; }
+const isSetupErr = m => /profiles|friendships|recs|schema cache|does not exist|could not find|permission denied|42501|42P01|PGRST20/i.test(String(m || ''));
+async function myIdentity(){
+  let me = LS.get('me');
+  if (me && me.uid === user.id && me.name) return me;
+  try{ const j = await api('/me'); me = {uid:user.id, name:j.display_name || j.id, img:pickImg(j.images)}; }
+  catch{ const m = user.user_metadata || {}; me = {uid:user.id, name:m.full_name || m.name || (user.email || 'Me').split('@')[0], img:m.avatar_url || ''}; }
+  LS.set('me', me); return me;
+}
+const shareIt = it => ({k:it.k, type:it.type, id:it.id || '', name:it.name, sub:it.sub || '', img:it.img || '', url:it.url || '', artists:(it.artists || []).slice(0, 3).map(a => ({id:a.id, name:a.name}))});
+let pubT;
+function schedulePublish(){ clearTimeout(pubT); pubT = setTimeout(() => publishProfile().catch(() => {}), 4000); }
+async function publishProfile(){
+  if (!CLOUD || !user) return;
+  const me = await myIdentity();
+  const rk = {}; for (const t of ['artist','album','track']) rk[t] = ranks[t].map(r => meta[r.k] ? {...shareIt(meta[r.k]), t:r.t} : null).filter(Boolean);
+  const d = st.top.medium_term || LS.get('top_medium_term')?.d;
+  const top = d ? {artists:d.artists.slice(0, 10).map(shareIt), tracks:d.tracks.slice(0, 10).map(shareIt)} : null;
+  const vb = vibes().map(v => ({id:v.id, name:v.name, color:v.color, summary:v.summary || [], songs:v.songs.slice(0, 300).map(shareIt)}));
+  let ms30 = 0; if (PL){ const from = Date.now() - 30 * 864e5; for (const p of PL) if (p[0] >= from) ms30 += p[1]; }
+  const shared = {ranks:rk, top, vibes:vb, h30:Math.round(ms30 / 36e5)};
+  const hash = strHash(JSON.stringify([me.name, me.img, shared]));
+  if (LS.get('pubHash') === hash + user.id) return;
+  const {error} = await within(sb.from('profiles').upsert({id:user.id, name:me.name, img:me.img, code:friendCode(user.id), shared, updated_at:new Date().toISOString()}));
+  if (error){ if (isSetupErr(error.message)) FR.setup = true; console.warn('profile not shared', error.message); return; }
+  LS.set('pubHash', hash + user.id);
+}
+async function loadFriends(force){
+  if (!CLOUD || !user || FR.busy) return;
+  if (!force && FR.at && Date.now() - FR.at < 30e3) return;
+  FR.busy = true; FR.err = null;
+  try{
+    await publishProfile();
+    const f = await within(sb.from('friendships').select('friend_id').eq('user_id', user.id));
+    if (f.error) throw f.error;
+    const ids = (f.data || []).map(x => x.friend_id);
+    let list = [];
+    if (ids.length){ const p = await within(sb.from('profiles').select('id,name,img,code,shared,updated_at').in('id', ids)); if (p.error) throw p.error; list = p.data || []; }
+    list.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    const r = await within(sb.from('recs').select('*').or(`to_id.eq.${user.id},from_id.eq.${user.id}`).order('created_at', {ascending:false}).limit(200));
+    if (r.error) throw r.error;
+    FR.list = list; FR.recs = r.data || []; FR.at = Date.now(); FR.setup = false;
+    LS.set('frcache', {list, recs:FR.recs});
+  }catch(e){ FR.err = e.message; FR.setup = isSetupErr(e.message); }
+  finally{ FR.busy = false; updateFrBadge(); if (secOf(st.tab) === 'friends') render(); else renderSheet(); }
+}
+const inboxNew = () => FR.recs.filter(r => r.to_id === user?.id && r.status === 'new');
+function updateFrBadge(){ const b = $('#frbadge'); if (!b) return; const n = inboxNew().length; b.textContent = n || ''; b.hidden = !n; }
+const friendById = id => FR.list.find(f => f.id === id);
+const rankKey = it => it.type === 'track' ? 't|' + songKey(it) : it.type === 'album' ? 'a|' + norm(it.name) + '|' + norm(firstArtist(it)) : 'r|' + norm(it.name);
+function friendsRanked(it){
+  const key = rankKey(it);
+  return FR.list.flatMap(f => { const hit = (f.shared?.ranks?.[it.type] || []).find(x => x.k === it.k || rankKey(x) === key); return hit ? [{f, t:hit.t}] : []; });
+}
+function friendTiers(it, none){
+  const fr = friendsRanked(it);
+  if (!fr.length) return none ? `<span class="muted" style="font-size:13px">${none}</span>` : '';
+  return `<span class="ftiers">${fr.map(({f, t}) => `<span class="ftier"><span class="tierchip t-${t}">${t}</span>${esc(String(f.name || '').split(' ')[0])}</span>`).join('')}</span>`;
+}
+async function addFriend(code){
+  code = String(code || '').trim().toUpperCase();
+  if (!code) return;
+  if (code === friendCode(user.id)) throw new Error('That’s your own code.');
+  await publishProfile();
+  const {data, error} = await within(sb.rpc('add_friend', {friend_code:code}));
+  if (error) throw new Error(isSetupErr(error.message) ? 'Friends isn’t set up yet. Run supabase-friends.sql in Supabase.' : error.message);
+  toast(`You and ${data?.name || 'your friend'} are now friends`);
+  await loadFriends(true);
+}
+async function removeFriend(id){
+  await within(sb.from('friendships').delete().eq('user_id', user.id).eq('friend_id', id));
+  await within(sb.from('friendships').delete().eq('user_id', id).eq('friend_id', user.id));
+  st.friendOpen = null; toast('Removed'); await loadFriends(true);
+}
+async function sendRec(fid, it, note){
+  const me = await myIdentity(), f = friendById(fid);
+  const {error} = await within(sb.from('recs').insert({from_id:user.id, to_id:fid, from_name:me.name, to_name:f?.name || '', item:shareIt(it), note:note || null}));
+  if (error) throw new Error(isSetupErr(error.message) ? 'Friends isn’t set up yet. Run supabase-friends.sql in Supabase.' : error.message);
+  return f?.name || 'your friend';
+}
+async function setRecStatus(id, status){
+  const r = FR.recs.find(x => String(x.id) === String(id)); if (!r) return;
+  const old = r.status; r.status = status; render();
+  const {error} = await within(sb.from('recs').update({status}).eq('id', r.id));
+  if (error){ r.status = old; toast(error.message); render(); return; }
+  if (status === 'heard' && r.item?.k){ lists.heard.push(r.item.k); LS.set('lists', lists); markDirty(); }
+  updateFrBadge();
+}
+
+/* friends: views */
+function avatarOf(p){ return art({type:'artist', k:'', name:p.name || '?', img:p.img || ''}); }
+function friendSearchResults(){
+  const q = norm(FR.q);
+  if (!q) return '';
+  const local = new Map();
+  for (const f of FR.list) for (const t of ['track','album','artist']) for (const x of f.shared?.ranks?.[t] || []){
+    if (!(norm(x.name).includes(q) || norm(x.sub).includes(q))) continue;
+    const key = rankKey(x); if (!local.has(key)) local.set(key, x);
+  }
+  const loc = [...local.values()].slice(0, 20), have = new Set(loc.map(rankKey));
+  const rem = (FR.remote || []).filter(x => !have.has(rankKey(x))).slice(0, 8);
+  const rowOf = it => { seen[it.k] = it; return `<li class="row nopos">${art(it)}
+    <button class="songbtn" data-act="info" data-k="${esc(it.k)}">${nameHtml(it)}<div class="sub">${esc({track:'Song', album:'Album', artist:'Artist'}[it.type])} · ${esc(it.sub)}</div>${friendTiers(it, 'No friends ranked this')}</button>
+    <button class="vbtn" data-act="send" data-k="${esc(it.k)}" aria-label="Send ${esc(it.name)} to a friend">➤</button></li>`; };
+  return (loc.length ? `<div class="grp">Ranked by your friends</div><ul class="list">${loc.map(rowOf).join('')}</ul>` : `<p class="muted" style="margin:6px 0">None of your friends ranked anything matching that.</p>`)
+    + (rem.length ? `<div class="grp">More songs on Spotify</div><ul class="list">${rem.map(rowOf).join('')}</ul>` : FR.remoteBusy ? '<p class="muted">Searching Spotify…</p>' : '');
+}
+let frSearchT, frSeq = 0;
+function frSearch(){
+  const box = $('#frres'); if (box) box.innerHTML = friendSearchResults(); observeArt();
+  clearTimeout(frSearchT); FR.remote = [];
+  const q = FR.q.trim(); if (!q){ if (box) box.innerHTML = ''; return; }
+  FR.remoteBusy = true; const seq = ++frSeq;
+  frSearchT = setTimeout(async () => {
+    try{ const j = await capi(`/search?type=track&limit=8&q=${encodeURIComponent(q)}`, 24); if (seq === frSeq) FR.remote = (j.tracks?.items || []).filter(Boolean).map(fromTrack); }catch{}
+    if (seq === frSeq){ FR.remoteBusy = false; const b = $('#frres'); if (b){ b.innerHTML = friendSearchResults(); observeArt(); } }
+  }, 350);
+}
+function setupCard(){
+  return `<div class="card" style="margin-top:8px"><h2>Set up Friends</h2>
+    <p class="muted" style="margin:0 0 10px">Friends needs three new tables in your Supabase project. It takes a minute:</p>
+    <ol class="steps"><li>Open Supabase → SQL Editor → New query.</li><li>Paste everything from <b>supabase-friends.sql</b> in your Ranker repo and click Run.</li><li>Come back and tap Try again.</li></ol>
+    <button class="btn primary" data-act="fr-refresh">Try again</button></div>`;
+}
+function viewFriends(){
+  if (!CLOUD || !user) return `<section class="wrap"><h1 class="page-title">Friends</h1><p class="lede">Sign in with Spotify to add friends.</p></section>`;
+  if (st.friendOpen && friendById(st.friendOpen)) return viewFriend(friendById(st.friendOpen));
+  const code = friendCode(user.id);
+  const list = FR.list.length ? `<ul class="list">${FR.list.map(f => { const r = f.shared?.ranks || {}, n = (r.artist?.length || 0) + (r.album?.length || 0) + (r.track?.length || 0);
+      return `<li><button class="frow" data-act="fr-open" data-id="${esc(f.id)}">${avatarOf(f)}<div style="min-width:0"><div class="name">${esc(f.name || 'Friend')}</div>
+        <div class="sub">${n} ranked${f.shared?.vibes?.length ? ' · ' + f.shared.vibes.length + ' vibes' : ''}${f.shared?.h30 ? ' · ' + f.shared.h30 + ' h this month' : ''}</div></div><span class="chev" aria-hidden="true">›</span></button></li>`; }).join('')}</ul>`
+    : FR.busy && !FR.at ? '<p class="muted">Loading…</p>' : '<p class="muted">No friends yet. Share your code, or type a friend’s code above.</p>';
+  return `<section class="wrap">
+    <h1 class="page-title">Friends</h1>
+    <p class="lede">See how your friends rank music and send each other songs.</p>
+    ${FR.setup ? setupCard() : FR.err ? `<p class="err">${esc(FR.err)}</p><button class="btn" data-act="fr-refresh">Try again</button>` : ''}
+    <div class="codecard"><div><div class="sub">Your friend code</div><div class="code">${code}</div></div><button class="btn" data-act="fr-share">Share</button></div>
+    <form id="fradd" class="search"><input id="frcode" placeholder="Enter a friend’s code" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="Friend's code"><button class="btn primary">Add</button></form>
+    ${FR.list.length ? `<h2 class="h2">Find a song</h2>
+    <div class="search" style="margin-bottom:6px"><input id="frq" type="search" value="${esc(FR.q)}" placeholder="See how your friends ranked a song, album or artist" autocomplete="off" aria-label="Find a song"></div>
+    <div id="frres">${friendSearchResults()}</div>` : ''}
+    <h2 class="h2">Your friends</h2>
+    ${list}
+    <div class="foot"><span>${FR.at ? 'Updated ' + ago(new Date(FR.at).toISOString()) : ''}</span><button class="btn" data-act="fr-refresh">Refresh</button></div>
+  </section>`;
+}
+function viewFriend(f){
+  const S = f.shared || {}, R = S.ranks || {}, type = st.frType;
+  const cell = it => { seen[it.k] ||= it; return `<button class="cell" data-act="info" data-k="${esc(it.k)}" aria-label="${esc(it.name)}">${art(it)}<span>${esc(it.name)}</span></button>`; };
+  const tiers = TIERS.map(t => { const its = (R[type] || []).filter(x => x.t === t);
+    return `<div class="tier"><div class="lab t-${t}" style="cursor:default">${t}</div><div class="cells" style="cursor:default">${its.length ? its.map(cell).join('') : '<span class="empty-cell">Nothing here</span>'}</div></div>`; }).join('');
+  const both = [];
+  for (const t of ['track','album','artist']) for (const x of R[t] || []){ const mine = tierOf(x.k) || (() => { const key = rankKey(x); const r = ranks[t].find(r => meta[r.k] && rankKey(meta[r.k]) === key); return r?.t; })(); if (mine) both.push({x, mine}); }
+  const vb = S.vibes || [];
+  return `<section class="wrap">
+    <button class="linkbtn" data-act="fr-back">‹ All friends</button>
+    <div class="fhead">${avatarOf(f)}<div style="min-width:0"><h1 class="page-title" style="margin:0;font-size:clamp(32px,9vw,44px)">${esc(f.name || 'Friend')}</h1>
+      <div class="sub">${S.h30 ? S.h30 + ' hours listened this month · ' : ''}updated ${ago(f.updated_at || new Date().toISOString())}</div></div></div>
+    ${both.length ? `<h2 class="h2">You both ranked</h2><ul class="list">${both.slice(0, 30).map(({x, mine}) => { seen[x.k] ||= x; return `<li class="row nopos">${art(x)}
+      <button class="songbtn" data-act="info" data-k="${esc(x.k)}">${nameHtml(x)}<div class="sub">${esc(x.sub)}</div></button>
+      <span class="both"><span class="tierchip t-${mine}">${mine}</span><small>you</small><span class="tierchip t-${x.t}">${x.t}</span><small>${esc(String(f.name || '').split(' ')[0])}</small></span></li>`; }).join('')}</ul>` : ''}
+    <h2 class="h2">${esc(String(f.name || 'Their').split(' ')[0])}’s rankings</h2>
+    ${seg('frType', [['artist','Artists'],['album','Albums'],['track','Songs']])}
+    ${tiers}
+    ${vb.length ? `<h2 class="h2">Their vibes</h2>${vb.map(v => `<button class="vcard" data-act="fr-vibe" data-id="${esc(v.id)}"><span class="vdot" style="background:${esc(v.color)}"></span>
+      <span><span class="name" style="display:block">${esc(v.name)}</span><span class="sub">${v.songs.length} songs</span>${(v.summary || []).length ? `<div class="vchips">${v.summary.map(w => `<span class="vchip">${esc(w)}</span>`).join('')}</div>` : ''}</span>
+      <span class="chev">${st.frVibe === v.id ? '−' : '+'}</span></button>${st.frVibe === v.id ? `<ul class="list" style="margin:-4px 0 12px">${v.songs.map(x => { seen[x.k] ||= x; return `<li class="row nopos">${art(x)}<button class="songbtn" data-act="info" data-k="${esc(x.k)}">${nameHtml(x)}<div class="sub">${esc(x.sub)}</div></button><span></span></li>`; }).join('')}</ul>` : ''}`).join('')}` : ''}
+    ${S.top?.tracks?.length ? `<h2 class="h2">Their top songs</h2><ol class="list">${S.top.tracks.map((x, i) => { seen[x.k] ||= x; return `<li class="row"><span class="pos">${i + 1}</span>${art(x)}<button class="songbtn" data-act="info" data-k="${esc(x.k)}">${nameHtml(x)}<div class="sub">${esc(x.sub)}</div></button><span></span></li>`; }).join('')}</ol>` : ''}
+    <div class="sh-row" style="margin:26px 0"><button class="btn" data-act="fr-remove" style="color:var(--err)">${st.frConfirm === f.id ? 'Tap again to remove' : 'Remove friend'}</button></div>
+  </section>`;
+}
+function viewRecs(){
+  if (!CLOUD || !user) return `<section class="wrap"><h1 class="page-title">Recommendations</h1><p class="lede">Sign in with Spotify to send and get recommendations.</p></section>`;
+  LS.set('recSeen', Date.now());
+  const mine = st.recView === 'sent' ? FR.recs.filter(r => r.from_id === user.id) : FR.recs.filter(r => r.to_id === user.id && r.status !== 'dismissed');
+  const rowOf = r => {
+    const it = r.item || {}; seen[it.k] ||= it;
+    const inbox = r.to_id === user.id;
+    const who = inbox ? 'From ' + esc(r.from_name || friendById(r.from_id)?.name || 'a friend') : 'To ' + esc(r.to_name || friendById(r.to_id)?.name || 'a friend');
+    const acts = inbox
+      ? `${r.status === 'new' ? `<button class="btn small" data-act="rec-st" data-id="${r.id}" data-s="heard">Mark listened</button>` : '<span class="muted" style="font-size:13px">Listened</span>'}${it.type === 'track' && it.id ? `<button class="btn small" data-act="vpick" data-k="${esc(it.k)}">Add to vibe</button>` : ''}<button class="btn small" data-act="rec-st" data-id="${r.id}" data-s="dismissed">Remove</button>`
+      : `<span class="muted" style="font-size:13px">${r.status === 'heard' ? '✓ They listened' : r.status === 'dismissed' ? 'They passed on it' : 'Not played yet'}</span>`;
+    return `<li class="rec ${inbox && r.status === 'new' ? 'new' : ''}"><div class="rec-top">${art(it)}
+      <button class="songbtn" data-act="info" data-k="${esc(it.k)}"><div class="name">${esc(it.name || '')}</div><div class="sub">${esc({track:'Song', album:'Album', artist:'Artist'}[it.type] || '')} · ${esc(it.sub || '')}</div>${friendTiers(it)}<div class="from">${who}, ${ago(r.created_at)}</div></button></div>
+      ${r.note ? `<p class="recnote">“${esc(r.note)}”</p>` : ''}
+      <div class="actions recacts">${it.url ? `<a class="btn primary small" href="${esc(it.url)}" target="_blank" rel="noopener">Play</a>` : ''}${acts}</div></li>`;
+  };
+  return `<section class="wrap">
+    <h1 class="page-title" style="font-size:clamp(34px,10vw,54px)">Recommendations</h1>
+    <p class="lede">Music your friends sent you, and what you sent them. To send something, open any song, album or artist and tap Send to a friend.</p>
+    ${FR.setup ? setupCard() : ''}
+    ${seg('recView', [['inbox', `For you${inboxNew().length ? ' (' + inboxNew().length + ')' : ''}`], ['sent', 'Sent']])}
+    ${mine.length ? `<ul class="list">${mine.map(rowOf).join('')}</ul>` : `<p class="muted">${st.recView === 'sent' ? 'You haven’t sent anything yet.' : 'Nothing yet. When a friend sends you music, it shows up here.'}</p>`}
+    <div class="foot"><span>${FR.at ? 'Updated ' + ago(new Date(FR.at).toISOString()) : ''}</span><button class="btn" data-act="fr-refresh">Refresh</button></div>
+  </section>`;
+}
+function sendSheet(){
+  const it = itemOf(st.sendK); if (!it) return '';
+  const rows = FR.list.map(f => { const hit = friendsRanked(it).find(x => x.f.id === f.id);
+    return `<li><button class="frow" data-act="send-to" data-id="${esc(f.id)}">${avatarOf(f)}<div style="min-width:0"><div class="name">${esc(f.name || 'Friend')}</div>
+      <div class="sub">${hit ? `Already ranked it <span class="tierchip t-${hit.t}">${hit.t}</span>` : 'Hasn’t ranked it'}</div></div><span class="go">Send</span></button></li>`; }).join('');
+  return `<div class="scrim" data-act="close"></div>
+  <div class="panel" role="dialog" aria-modal="true" aria-label="Send ${esc(it.name)}">
+    <div class="sh-head">${art(it)}<div><div class="name">Send ${esc(it.name)}</div><div class="sub">${esc(it.sub || '')}</div></div></div>
+    ${FR.list.length ? `<input id="recnote" class="addq" placeholder="Add a note (optional)" maxlength="140" aria-label="Note" style="margin-bottom:8px"><ul class="list">${rows}</ul>`
+      : FR.setup ? setupCard() : '<p class="muted">Add a friend in the Friends tab first.</p>'}
+  </div>`;
+}
 const SECTIONS = {
   you:{label:'You', tabs:[['top','Top'],['library','Library'],['stats','Stats']]},
   rank:{label:'Rank', tabs:[['rank','Rank']]},
   vibes:{label:'Vibes', tabs:[['vibes','Vibes']]},
-  explore:{label:'Explore', tabs:[['discover','Discover'],['updates','New music']]}};
+  explore:{label:'Explore', tabs:[['discover','Discover'],['updates','New music']]},
+  friends:{label:'Friends', tabs:[['friends','Friends'],['recs','Recommendations']]}};
 const secOf = tab => Object.keys(SECTIONS).find(k => SECTIONS[k].tabs.some(t => t[0] === tab)) || 'you';
 function subnav(){
   const sec = SECTIONS[secOf(st.tab)];
   if (sec.tabs.length < 2) return '';
   return `<div class="subnav"><div class="subnav-in" role="tablist">${sec.tabs.map(([t, label]) =>
-    `<button role="tab" data-act="tab" data-tab="${t}" aria-selected="${st.tab === t}">${label}</button>`).join('')}</div></div>`;
+    `<button role="tab" data-act="tab" data-tab="${t}" aria-selected="${st.tab === t}">${label}${t === 'recs' && inboxNew().length ? ` <span class="badge2">${inboxNew().length}</span>` : ''}</button>`).join('')}</div></div>`;
 }
 function render(){
   const connected = (CLOUD ? !!user : !!getCid()) && !!LS.get('tok');
@@ -2314,9 +2571,10 @@ function render(){
   if (!connected){ $('#app').innerHTML = viewSetup(); renderSheet(); return; }
   const curSec = secOf(st.tab);
   document.querySelectorAll('#nav button').forEach(b => b.dataset.sec === curSec ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
-  $('#app').innerHTML = subnav() + ({library:viewLibrary, top:viewTop, rank:viewRank, vibes:viewVibes, discover:viewDisc, updates:viewUpd, stats:viewStats}[st.tab] || viewTop)();
+  if (secOf(st.tab) === 'friends' && CLOUD && user && !FR.busy && (!FR.at || Date.now() - FR.at > 60e3)) setTimeout(() => loadFriends(), 0);
+  $('#app').innerHTML = subnav() + ({library:viewLibrary, top:viewTop, rank:viewRank, vibes:viewVibes, discover:viewDisc, updates:viewUpd, stats:viewStats, friends:viewFriends, recs:viewRecs}[st.tab] || viewTop)();
   renderSheet();
-  observeArt();
+  observeArt(); setTimeout(fillNeededGenres, 400);
   if (st.tab === 'top' && !st.top[st.range] && !st.topBusy && !st.topErr) fetchTop();
   pollRecent();
   if (st.tab === 'stats' && !st.plReady) loadPlays().then(render);
@@ -2328,6 +2586,23 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act;
   if (a === 'tab'){ st.tab = b.dataset.tab; LS.set('tab', st.tab); LS.set('sub_' + secOf(st.tab), st.tab); st.sheet = null; render(); window.scrollTo(0, 0); }
+  else if (a === 'send'){ st.sendK = b.dataset.k; renderSheet(); if (!FR.at) loadFriends(); }
+  else if (a === 'send-to'){
+    const it = itemOf(st.sendK), note = ($('#recnote')?.value || '').trim(); if (!it) return;
+    b.disabled = true;
+    sendRec(b.dataset.id, it, note).then(name => { toast('Sent to ' + name); st.sendK = null; renderSheet(); loadFriends(true); }).catch(e => { b.disabled = false; toast(e.message); });
+  }
+  else if (a === 'fr-open'){ st.friendOpen = b.dataset.id; st.frType = 'artist'; st.frVibe = null; st.frConfirm = null; render(); window.scrollTo(0, 0); }
+  else if (a === 'fr-back'){ st.friendOpen = null; render(); }
+  else if (a === 'fr-vibe'){ st.frVibe = st.frVibe === b.dataset.id ? null : b.dataset.id; render(); }
+  else if (a === 'fr-refresh'){ loadFriends(true).then(render); }
+  else if (a === 'fr-remove'){ const id = st.friendOpen; if (st.frConfirm !== id){ st.frConfirm = id; render(); } else removeFriend(id).catch(e => toast(e.message)); }
+  else if (a === 'fr-share'){
+    const text = `Add me on Rotation with my friend code ${friendCode(user.id)}: ${REDIRECT}`;
+    if (navigator.share) navigator.share({text}).catch(() => {});
+    else navigator.clipboard?.writeText(text).then(() => toast('Copied your code'), () => toast('Your code is ' + friendCode(user.id)));
+  }
+  else if (a === 'rec-st') setRecStatus(b.dataset.id, b.dataset.s);
   else if (a === 'sec'){
     const sec = b.dataset.sec, tabs = SECTIONS[sec].tabs.map(t => t[0]);
     // Tapping the section you're already in goes back to its first page; otherwise return to where you were in it.
@@ -2350,8 +2625,8 @@ document.addEventListener('click', e => {
     st.add.q = ''; st.add.remote = []; const inp = $('#addq'); if (inp){ inp.value = ''; inp.focus(); }
     renderAddResults(); render();
   }
-  else if (a === 'close' && st.info && (st.snd || st.vpick)){ st.snd = null; st.vpick = null; st.sndEdit = false; renderSheet(); }
-  else if (a === 'close'){ st.vsnd = null; st.syncSheet = false; st.sheet = null; st.vedit = null; st.vpick = null; st.snd = null; st.info = null; st.infoRank = false; renderSheet(); }
+  else if (a === 'close' && st.info && (st.snd || st.vpick || st.sendK)){ st.snd = null; st.vpick = null; st.sendK = null; st.sndEdit = false; renderSheet(); }
+  else if (a === 'close'){ st.sendK = null; st.vsnd = null; st.syncSheet = false; st.sheet = null; st.vedit = null; st.vpick = null; st.snd = null; st.info = null; st.infoRank = false; renderSheet(); }
   else if (a === 'info'){ st.add = null; st.sheet = null; st.vpick = null; st.snd = null; st.info = b.dataset.k; st.infoRank = !!b.dataset.rank; infoBusy = ''; renderSheet(); }
   else if (a === 'sync-info'){
     if (SYNC.state === 'error'){ st.syncSheet = true; renderSheet(); }
@@ -2469,11 +2744,14 @@ document.addEventListener('click', e => {
   else if (a === 'refresh-upd'){ st.updErr = null; loadUpdates(true); }
 });
 document.addEventListener('input', e => {
+  if (e.target.id === 'frq'){ FR.q = e.target.value; frSearch(); return; }
   if (e.target.id === 'libq'){ st.libQ = e.target.value; st.libShow = 100; const pos = e.target.selectionStart; render(); const el = $('#libq'); if (el){ el.focus(); try{ el.setSelectionRange(pos, pos); }catch{} } return; }
   if (e.target.id?.startsWith('sl-')){ e.target.dataset.touched = '1'; const k = e.target.dataset.k, v = Number(e.target.value); const out = $('#slv-' + k); if (out) out.textContent = (e.target.dataset.band ? bandOf(k, v) + ' \u00b7 ' : '') + (k === 'tempo' ? Math.round(v) + ' BPM' : Math.round(v * 100)); return; }
   if (e.target.id === 'addq' && st.add){ st.add.q = e.target.value; addSearch(); }
 });
 document.addEventListener('submit', async e => {
+  if (e.target.id === 'fradd'){ e.preventDefault(); const inp = $('#frcode'); const code = inp?.value; if (!code) return;
+    addFriend(code).then(() => { if ($('#frcode')) $('#frcode').value = ''; }).catch(err => toast(err.message)); return; }
   if (e.target.id !== 'sform') return;
   e.preventDefault();
   const q = $('#q').value.trim(); st.q = q; if (!q) return;
@@ -2494,13 +2772,13 @@ document.addEventListener('change', async e => {
   }catch(err){ st.importMsg = {text:err.message, err:true}; }
   render();
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && (st.sheet || st.add || st.vedit || st.vpick || st.snd || st.info)){ if (st.info && (st.snd || st.vpick)){ st.snd = null; st.vpick = null; } else { st.sheet = null; st.add = null; st.vedit = null; st.vpick = null; st.snd = null; st.info = null; } render(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && (st.sheet || st.add || st.vedit || st.vpick || st.snd || st.info || st.sendK)){ if (st.info && (st.snd || st.vpick || st.sendK)){ st.snd = null; st.vpick = null; st.sendK = null; } else { st.sheet = null; st.add = null; st.vedit = null; st.vpick = null; st.snd = null; st.info = null; st.sendK = null; } render(); } });
 
 document.addEventListener('visibilitychange', () => {
   if (!CLOUD || !user) return;
   // Leaving the app: save anything still waiting. Coming back: get changes from your other devices.
   if (document.visibilityState === 'hidden' && LS.get('dirty', false)){ clearTimeout(syncT); cloudPush(); }
-  if (document.visibilityState === 'visible'){ if (LS.get('dirty', false)) cloudPush(); else if (Date.now() - LS.get('pulledAt', 0) > 30e3) cloudPull(); }
+  if (document.visibilityState === 'visible'){ if (Date.now() - FR.at > 60e3) loadFriends(); if (LS.get('dirty', false)) cloudPush(); else if (Date.now() - LS.get('pulledAt', 0) > 30e3) cloudPull(); }
 });
 window.addEventListener('pagehide', () => { if (CLOUD && user && LS.get('dirty', false)) cloudPush(); });
 // If a save failed, keep retrying quietly every 30 seconds until it works.
@@ -2545,7 +2823,7 @@ window.addEventListener('focus', checkForUpdate);
         st.connecting = true; render(); return login();
       }
     }
-    if (user) cloudPull();
+    if (user){ cloudPull(); setTimeout(() => loadFriends(), 2500); }
   }
   render();
   if (/[?&]v=\d+/.test(location.search)) history.replaceState(null, '', location.pathname + location.hash);
