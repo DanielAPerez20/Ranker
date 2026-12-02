@@ -201,11 +201,14 @@ nav button[aria-current=page]{color:var(--accent)}
 .cov span{display:block;height:100%}
 #syncbtn{margin-right:12px}
 #syncbtn.bad{color:var(--err)}
+.desc{font-size:15px;line-height:1.5;margin:12px 0 0;padding:12px 14px;border-radius:12px;background:var(--bg);border:1px solid var(--line)}
+.band{color:var(--ink);font-weight:600}
+.help{font-size:13px;color:var(--muted);margin:6px 0 0;line-height:1.45}
 </style>
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v30</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v31</small></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button></span>
 </header>
 <main id="app"></main>
@@ -1961,13 +1964,47 @@ function radarSVG(cur, orig){
     ${orig ? `<polygon points="${poly(orig)}" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 4"/>` : ''}
     <polygon points="${poly(cur)}" fill="var(--accent)" fill-opacity=".22" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>${dots}${labels}</svg>`;
 }
+// Plain-language levels for each scale (raw value, 0-1 except tempo in BPM)
+const BANDS = {
+  energy:[[0.2,'Very calm'],[0.4,'Calm'],[0.6,'Medium energy'],[0.8,'Energetic'],[2,'Intense']],
+  valence:[[0.2,'Dark, sad'],[0.4,'Moody'],[0.6,'Neutral mood'],[0.8,'Upbeat'],[2,'Very happy']],
+  tempo:[[70,'Very slow'],[95,'Slow, laid-back'],[115,'Mid-tempo'],[135,'Up-tempo'],[999,'Fast']],
+  danceability:[[0.3,'Hard to dance to'],[0.5,'Loose groove'],[0.65,'Some groove'],[0.8,'Groovy'],[2,'Very danceable']],
+  acousticness:[[0.15,'Fully produced, electronic'],[0.4,'Mostly electronic'],[0.6,'Mix of both'],[0.85,'Mostly acoustic'],[2,'Fully acoustic']],
+  speechiness:[[0.1,'All singing'],[0.22,'Mostly singing'],[0.4,'Rap and singing'],[0.66,'Mostly rap'],[2,'Spoken word']]};
+const bandOf = (k, x) => x == null ? 'Unknown' : (BANDS[k].find(([lim]) => x < lim) || BANDS[k][BANDS[k].length - 1])[1];
+const SCALE_HELP = {
+  energy:'How intense and busy it feels: loudness, speed and how much is going on. A quiet acoustic ballad sits near 10; a loud rap or EDM banger near 90.',
+  valence:'Whether the music itself sounds happy or sad, not the lyrics. Minor keys and slow, heavy sounds read darker; bright chords and bouncy rhythms read happier.',
+  tempo:'Beats per minute. Most chill R&B sits around 60 to 90, most pop 100 to 130, and trap is often 130 to 160 (though it can feel half as fast).',
+  danceability:'How steady and strong the beat is, and how easy it is to move to. A song with no clear beat is low; a steady four-on-the-floor or bouncing trap beat is high.',
+  acousticness:'Real instruments like guitar, piano and live drums versus synths, 808s and drum machines. Most modern rap is low; a guitar ballad is high.',
+  speechiness:'How much of the vocal is rapped or spoken versus sung. Melodic singing is low, a mix of rap and hooks is in the middle, and straight rapping is high.'};
+function soundSentence(x){
+  if (!x) return '';
+  const e = x.energy, v = x.valence, t = x.tempo, d = x.danceability, a = x.acousticness, sp = x.speechiness;
+  const feel = e == null ? '' : e < 0.25 ? 'very mellow' : e < 0.45 ? 'laid-back' : e < 0.65 ? 'mid-energy' : e < 0.82 ? 'energetic' : 'high-intensity';
+  const pace = t == null ? '' : t < 80 ? 'slow' : t < 105 ? 'easygoing' : t < 130 ? 'steady' : 'fast';
+  const mood = v == null ? '' : v < 0.25 ? 'a dark, heavy mood' : v < 0.45 ? 'a moody, emotional feel' : v < 0.6 ? 'a neutral, in-between mood' : v < 0.8 ? 'an upbeat, positive feel' : 'a bright, happy feel';
+  const parts = [];
+  const adj = [pace, feel].filter(Boolean).join(', ') || 'balanced';
+  parts.push(`${/^[aeiou]/i.test(adj) ? 'An' : 'A'} ${adj} song${t != null ? ` (about ${Math.round(t)} BPM)` : ''}${mood ? ` with ${mood}` : ''}.`);
+  const more = [];
+  if (sp != null) more.push(sp < 0.1 ? 'the vocals are sung, not rapped' : sp < 0.22 ? 'it’s mostly sung' : sp < 0.4 ? 'it mixes rapping and singing' : 'it’s mostly rapped');
+  if (a != null) more.push(a < 0.2 ? 'the sound is built from synths and beats' : a < 0.5 ? 'it leans produced and electronic' : a < 0.8 ? 'it blends real instruments with production' : 'it’s driven by real instruments');
+  if (d != null) more.push(d < 0.4 ? 'there’s not much of a beat to move to' : d < 0.65 ? 'it has a loose, easy groove' : 'it has a strong groove you can move to');
+  if (more.length) parts.push(more[0][0].toUpperCase() + more[0].slice(1) + (more.length > 1 ? (more.length > 2 ? ', ' + more.slice(1, -1).join(', ') + ', and ' : ' and ') + more[more.length - 1] : '') + '.');
+  return parts.join(' ');
+}
 function soundBars(cur, orig){
-  return `<div class="bars">${SLIDERS.map(([k, label, lo, hi]) => {
+  return `<div class="bars">${SLIDERS.map(([k, label]) => {
     const has = cur[k] != null, v = nv(k, cur[k]) ?? 0, o = orig ? nv(k, orig[k]) : null;
-    const word = !has ? 'Unknown' : v < 0.35 ? lo : v > 0.65 ? hi : 'In between';
-    const num = !has ? '—' : k === 'tempo' ? Math.round(cur[k]) + ' BPM' : Math.round(v * 100);
-    return `<div class="bar"><div class="barh"><b>${label}</b><span>${esc(word)} · ${num}</span></div>
-      <div class="track"><span class="fill" style="width:${(v * 100).toFixed(0)}%"></span>${o != null && Math.abs(o - v) > 0.01 ? `<span class="was" style="left:${(o * 100).toFixed(0)}%" title="Original"></span>` : ''}</div></div>`; }).join('')}</div>`;
+    const word = bandOf(k, cur[k]);
+    const num = !has ? '—' : k === 'tempo' ? Math.round(cur[k]) + ' BPM' : Math.round(v * 100) + '/100';
+    return `<div class="bar"><div class="barh"><b>${label}</b><span><strong class="band">${esc(word)}</strong> · ${num}</span></div>
+      <div class="track"><span class="fill" style="width:${(v * 100).toFixed(0)}%"></span>${o != null && Math.abs(o - v) > 0.01 ? `<span class="was" style="left:${(o * 100).toFixed(0)}%" title="Original"></span>` : ''}</div>
+      ${st.sndHelp ? `<p class="help">${esc(SCALE_HELP[k])}</p>` : ''}</div>`; }).join('')}
+    <button class="linkbtn" style="color:var(--accent);justify-self:start" data-act="snd-help">${st.sndHelp ? 'Hide explanations' : 'What do these mean?'}</button></div>`;
 }
 function soundDiag(it){
   const S = SNDSTAT?.[it.id];
@@ -1998,6 +2035,7 @@ function soundSheet(){
     <div class="panel" role="dialog" aria-modal="true" aria-label="Sound of ${esc(it.name)}">
       ${head}${src}
       ${x ? `${words.length ? `<div class="vchips" style="justify-content:center;margin-top:12px">${words.map(w => `<span class="vchip">${esc(w)}</span>`).join('')}</div>` : ''}
+        <p class="desc">${esc(soundSentence(cur))}</p>
         ${radarSVG(cur, edited ? base : null)}${soundBars(cur, edited ? base : null)}` : ''}
       <div class="sh-row">${reset}<button class="btn" data-act="close">${st.info ? 'Back' : 'Close'}</button></div>
     </div>`;
@@ -2217,6 +2255,7 @@ document.addEventListener('click', e => {
   else if (a === 'info-vibe'){ st.info = null; st.tab = 'vibes'; LS.set('tab', 'vibes'); st.vibeOpen = b.dataset.id; LS.set('vibeOpen', b.dataset.id); render(); window.scrollTo(0, 0); }
   else if (a === 'snd'){ st.snd = b.dataset.k; st.sndEdit = false; sndStat().then(renderSheet); renderSheet(); }
   else if (a === 'snd-retry'){ const it = itemOf(st.snd); if (it?.id){ b.disabled = true; b.textContent = 'Checking…'; retrySound(it).finally(() => { LIBC = null; renderSheet(); if (st.tab === 'vibes') render(); }); } }
+  else if (a === 'snd-help'){ st.sndHelp = !st.sndHelp; renderSheet(); }
   else if (a === 'snd-toggle'){ st.sndEdit = !st.sndEdit; renderSheet(); }
   else if (a === 'snd-save'){
     const it = itemOf(st.snd); if (!it?.id) return;
