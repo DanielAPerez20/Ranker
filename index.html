@@ -215,7 +215,7 @@ nav button[aria-current=page]{color:var(--accent)}
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v35</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v36</small></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button></span>
 </header>
 <main id="app"></main>
@@ -1445,9 +1445,52 @@ async function libRecs(type){
 }
 
 /* ---------- views ---------- */
+// Covers: any item without a picture looks one up when it scrolls into view, and every device remembers it.
+let ARTC = null, artT;
+IDB.get('art').then(v => { ARTC = v || {}; if (Object.keys(ARTC).length) render(); }).catch(() => { ARTC = {}; });
 function art(it, cls = ''){
   const round = it.type === 'artist' ? ' round' : '';
-  return it.img ? `<img class="art${round} ${cls}" src="${esc(it.img)}" alt="" loading="lazy">` : `<div class="art ph${round} ${cls}" aria-hidden="true">${esc((it.name || '?')[0])}</div>`;
+  const img = it.img || (ARTC && it.k ? ARTC[it.k] : '');
+  if (img) return `<img class="art${round} ${cls}" src="${esc(img)}" alt="" loading="lazy">`;
+  const want = it.k && it.name && !(ARTC && it.k in ARTC);
+  return `<div class="art ph${round} ${cls}${want ? ' needart' : ''}" ${want ? `data-art="${esc(it.k)}"` : ''} aria-hidden="true">${esc((it.name || '?')[0])}</div>`;
+}
+const artQueue = [], artSeen = new Set(); let artRunning = 0;
+const artIO = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
+  if (!e.isIntersecting) return; artIO.unobserve(e.target);
+  const k = e.target.dataset.art; if (k && !artSeen.has(k)){ artSeen.add(k); artQueue.push(k); pumpArt(); }
+}), {rootMargin:'200px'}) : null;
+function observeArt(){ if (artIO) document.querySelectorAll('.needart:not([data-obs])').forEach(el => { el.dataset.obs = '1'; artIO.observe(el); }); }
+async function findArt(it){
+  const c = x => String(x || '').replace(/"/g, '');
+  if (it.type === 'track'){
+    if (it.id){ const t = await capi('/tracks/' + it.id, 24 * 30); return pickImg(t?.album?.images); }
+    const j = await capi(`/search?type=track&limit=1&q=${encodeURIComponent(`track:"${c(it.name)}" artist:"${c(firstArtist(it))}"`)}`, 24 * 30);
+    return pickImg(j.tracks?.items?.[0]?.album?.images);
+  }
+  if (it.type === 'album'){
+    if (it.id){ const a = await capi('/albums/' + it.id, 24 * 30); return pickImg(a?.images); }
+    const j = await capi(`/search?type=album&limit=1&q=${encodeURIComponent(`album:"${c(it.name)}" artist:"${c(it.sub)}"`)}`, 24 * 30);
+    return pickImg(j.albums?.items?.[0]?.images);
+  }
+  if (it.id){ const a = await capi('/artists/' + it.id, 24 * 30); return pickImg(a?.images); }
+  const j = await capi(`/search?type=artist&limit=3&q=${encodeURIComponent(it.name)}`, 24 * 30);
+  const a = (j.artists?.items || []).find(x => x && norm(x.name) === norm(it.name)) || j.artists?.items?.[0];
+  return pickImg(a?.images);
+}
+async function pumpArt(){
+  while (artRunning < 2 && artQueue.length){
+    const k = artQueue.shift(), it = itemOf(k); if (!it) continue;
+    artRunning++;
+    (async () => {
+      let url = '';
+      try{ url = await findArt(it) || ''; }catch(e){ if (/limiting/.test(e.message)){ artSeen.delete(k); artRunning--; return; } }
+      (ARTC ||= {})[k] = url;
+      if (url){ it.img ||= url; document.querySelectorAll(`[data-art="${CSS.escape(k)}"]`).forEach(el => { const im = document.createElement('img'); im.className = el.className.replace(/\b(ph|needart)\b/g, '').trim(); im.src = url; im.alt = ''; el.replaceWith(im); }); }
+      clearTimeout(artT); artT = setTimeout(() => IDB.set('art', ARTC).catch(() => {}), 800);
+      artRunning--; pumpArt();
+    })();
+  }
 }
 function row(it, pos, extra, extra2){
   seen[it.k] = it; const t = tierOf(it.k);
@@ -1792,6 +1835,7 @@ function renderAddResults(){
     else if (!loc.length) h += `<p class="muted">No matches. Try fewer words.</p>`;
   } else if (!loc.length) h = `<p class="muted">Start typing to search.</p>`;
   box.innerHTML = h;
+  observeArt();
 }
 function addSearch(){
   clearTimeout(addTimer);
@@ -1833,6 +1877,7 @@ function renderSheet(){
   const act = document.activeElement, fid = act && real.contains(act) && act.id ? act.id : null;
   const fval = fid ? act.value : null, fsel = fid && act.selectionStart != null ? act.selectionStart : null;
   real.innerHTML = html; real._last = html; real.hidden = false;
+  observeArt();
   if (!wasOpen){ real.classList.add('opening'); setTimeout(() => real.classList.remove('opening'), 300); }
   const np = real.querySelector('.panel'); if (np && wasOpen) np.scrollTop = top;
   if (fid){ const el = document.getElementById(fid); if (el){ if (fval != null && 'value' in el) el.value = fval; el.focus(); try{ if (fsel != null) el.setSelectionRange(fsel, fsel); }catch{} } }
@@ -2257,6 +2302,7 @@ function render(){
   document.querySelectorAll('#nav button').forEach(b => b.dataset.tab === st.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   $('#app').innerHTML = ({library:viewLibrary, top:viewTop, rank:viewRank, vibes:viewVibes, discover:viewDisc, updates:viewUpd, stats:viewStats}[st.tab] || viewTop)();
   renderSheet();
+  observeArt();
   if (st.tab === 'top' && !st.top[st.range] && !st.topBusy && !st.topErr) fetchTop();
   pollRecent();
   if (st.tab === 'stats' && !st.plReady) loadPlays().then(render);
