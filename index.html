@@ -146,17 +146,38 @@ nav button[aria-current=page]{color:var(--accent)}
 .chip[aria-pressed=true]::before{content:"\2713  "}
 .chip.more{border-style:dashed;color:var(--muted)}
 .chip[aria-pressed=true] .muted{color:inherit;opacity:.8}
+.vcard{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:12px;align-items:center;padding:14px 16px;margin-bottom:10px;border-radius:16px;border:1px solid var(--line);background:var(--surface);text-align:left;color:inherit;cursor:pointer;font:inherit}
+.vdot{width:14px;height:14px;border-radius:50%;display:inline-block;flex:none}
+.vhead{display:flex;align-items:center;gap:12px;margin:12px 0 0}
+.vchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.vchip{font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--bg);border:1px solid var(--line);color:var(--muted)}
+.srow a,.row a{text-decoration:none;color:inherit}
+.srow{display:grid;grid-template-columns:52px minmax(0,1fr);gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.srow .actions{margin-top:8px}
+.why2{font-size:13px;color:var(--accent);margin-top:2px}
+.rt{display:flex;align-items:center;gap:10px}
+.vbtn{width:36px;height:36px;border-radius:10px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);font-size:18px;line-height:1;cursor:pointer;flex:none}
+.xbtn{border:0;background:none;color:var(--muted);font-size:24px;cursor:pointer;padding:6px 10px}
+.swatches{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 4px}
+.sw{width:38px;height:38px;border-radius:50%;border:3px solid transparent;cursor:pointer}
+.sw[aria-pressed=true]{border-color:var(--ink)}
+.vsel{width:100%;min-height:44px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px;margin-bottom:14px;font:inherit}
+.vtoggle{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;padding:12px 0;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;color:inherit;cursor:pointer;font:inherit}
+.check{width:26px;height:26px;border-radius:8px;border:2px solid var(--line);display:grid;place-items:center;font-size:15px;font-weight:700;color:var(--accent-ink)}
+.check.on{background:var(--accent);border-color:var(--accent)}
+.panel .addq{margin-bottom:4px}
 </style>
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v15</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v16</small></span>
   <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button>
 </header>
 <main id="app"></main>
 <nav id="nav" hidden>
   <button data-act="tab" data-tab="top"><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Top</button>
   <button data-act="tab" data-tab="rank"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="4" rx="1"/><rect x="3" y="10" width="13" height="4" rx="1"/><rect x="3" y="16" width="8" height="4" rx="1"/></svg>Rank</button>
+  <button data-act="tab" data-tab="vibes"><svg viewBox="0 0 24 24"><path d="M3 9c2-3 4-3 6 0s4 3 6 0 4-3 6 0M3 15c2-3 4-3 6 0s4 3 6 0 4-3 6 0"/></svg>Vibes</button>
   <button data-act="tab" data-tab="discover"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>Discover</button>
   <button data-act="tab" data-tab="updates"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2"/></svg>New</button>
   <button data-act="tab" data-tab="stats"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>Stats</button>
@@ -198,7 +219,7 @@ let user = null;
 
 /* ---------- constants & state ---------- */
 const API = 'https://api.spotify.com/v1';
-const SCOPES = 'user-read-email user-top-read user-read-recently-played user-library-read user-follow-read';
+const SCOPES = 'user-read-email user-top-read user-read-recently-played user-library-read user-follow-read playlist-modify-private playlist-modify-public';
 // Always use the exact address registered with Spotify and Supabase, however the page was opened.
 const APP_URL = 'https://danielaperez20.github.io/Ranker/';
 if (location.origin === new URL(APP_URL).origin && location.origin + location.pathname !== APP_URL) location.replace(APP_URL + location.search + location.hash);
@@ -208,7 +229,7 @@ const TW = {S:5, A:4, B:3, C:2, D:0};
 const NOUN = {artist:'artist', album:'album', track:'song'};
 const st = { tab: LS.get('tab','top'), topType:'artist', range:'medium_term', rankType:'artist', disc:['track','album','artist'].includes(LS.get('disc')) ? LS.get('disc') : 'track', genres:LS.get('genres', []), moreGenres:false, days:'7',
   top:{}, topBusy:false, topErr:null, busy:false, err:null, result:null, upd:LS.get('upd2',null), updBusy:false, updErr:null,
-  sheet:null, search:null, q:'', rankGenres:LS.get('rankGenres', []), moreRankGenres:false, newKind:'song', newDays:'7', statRange:'7', sortBy:LS.get('sortBy','hours'), statSort:LS.get('statSort','hours'), plReady:false, polling:false, importMsg:null, resolving:false };
+  sheet:null, search:null, q:'', vibeOpen:LS.get('vibeOpen', null), vtab:'songs', vsug:{}, vedit:null, vpick:null, vmsg:null, vsaving:false, rankGenres:LS.get('rankGenres', []), moreRankGenres:false, newKind:'song', newDays:'7', statRange:'7', sortBy:LS.get('sortBy','hours'), statSort:LS.get('statSort','hours'), plReady:false, polling:false, importMsg:null, resolving:false };
 let meta = LS.get('meta', {});
 let ranks = LS.get('ranks', {artist:[], album:[], track:[]});
 let lists = LS.get('lists', {heard:[], nope:[]});
@@ -248,7 +269,7 @@ async function login(){
   const p = new URLSearchParams({client_id:getCid(), response_type:'code', redirect_uri:REDIRECT, scope:SCOPES, code_challenge_method:'S256', code_challenge:await challenge(v), state});
   location.href = 'https://accounts.spotify.com/authorize?' + p;
 }
-function saveTok(j){ const t = LS.get('tok', {}); LS.set('tok', {access:j.access_token, refresh:j.refresh_token || t.refresh, exp:Date.now() + (j.expires_in - 60) * 1000}); }
+function saveTok(j){ const t = LS.get('tok', {}); LS.set('tok', {access:j.access_token, refresh:j.refresh_token || t.refresh, scope:j.scope || t.scope || '', exp:Date.now() + (j.expires_in - 60) * 1000}); }
 async function handleCallback(){
   const q = new URLSearchParams(location.search);
   if (!q.has('code') && !q.has('error')) return;
@@ -513,7 +534,7 @@ async function cloudPull(){
       ranks[t] = [...srv, ...(ranks[t] || []).filter(r => !have.has(r.k))];
     }
     meta = {...meta, ...(data.meta || {})};
-    lists = {heard:[...new Set([...(data.lists?.heard || []), ...lists.heard])], nope:[...new Set([...(data.lists?.nope || []), ...lists.nope])]};
+    lists = {heard:[...new Set([...(data.lists?.heard || []), ...lists.heard])], nope:[...new Set([...(data.lists?.nope || []), ...lists.nope])], vibes:mergeVibes(data.lists?.vibes, lists.vibes)};
   }
   LS.set('ranks', ranks); LS.set('meta', meta); LS.set('lists', lists);
   if (!data || firstHere || dirty) await cloudPush(); else LS.set('synced_' + user.id, true);
@@ -784,6 +805,265 @@ async function loadUpdates(force){
   finally{ st.updBusy = false; render(); }
 }
 
+/* ---------- vibes: your own groups of songs ---------- */
+const VCOLORS = ['#7B57E0','#2A9D8F','#E9A13A','#E2556F','#5F7FC4','#3FA34D','#B05BD4','#D4733A'];
+const vibes = () => (lists.vibes ||= []);
+const vibeById = id => vibes().find(v => v.id === id);
+const firstArtist = s => s.artists?.[0]?.name || String(s.sub || '').split(', ')[0];
+const songKey = s => norm(s.name) + '|' + norm(firstArtist(s));
+function vibePath(v){ const p = v.parent && vibeById(v.parent); return p ? p.name + ' › ' + v.name : v.name; }
+function slimTrack(it){ return {type:'track', id:it.id, k:it.k, name:it.name, sub:it.sub, img:it.img || '', url:it.url || '', artists:(it.artists || []).map(a => ({id:a.id, name:a.name}))}; }
+function inVibe(v, it){ const sk = songKey(it); return v.songs.some(s => s.k === it.k || songKey(s) === sk); }
+function setInVibe(v, it, on){
+  if (on && !inVibe(v, it)){ v.songs.push(slimTrack(it)); v.nope = (v.nope || []).filter(k => k !== it.k); }
+  if (!on){ const sk = songKey(it); v.songs = v.songs.filter(s => s.k !== it.k && songKey(s) !== sk); }
+  LS.set('lists', lists); markDirty();
+}
+function isDescendant(v, ofId){ let p = v; const seenIds = new Set(); while (p && p.parent && !seenIds.has(p.id)){ seenIds.add(p.id); if (p.parent === ofId) return true; p = vibeById(p.parent); } return false; }
+function mergeVibes(server, local){
+  const out = (server || []).map(v => ({...v, songs:[...(v.songs || [])], nope:[...(v.nope || [])]}));
+  for (const lv of local || []){
+    const sv = out.find(v => v.id === lv.id);
+    if (!sv){ out.push(lv); continue; }
+    const have = new Set(sv.songs.map(s => s.k));
+    (lv.songs || []).forEach(s => { if (!have.has(s.k)) sv.songs.push(s); });
+    sv.nope = [...new Set([...sv.nope, ...(lv.nope || [])])];
+  }
+  return out;
+}
+
+/* ---------- vibe data from online: sound (ReccoBeats) and listener tags (Last.fm) ---------- */
+let FEAT = null, TAGS = null, cacheT;
+async function featCache(){ if (!FEAT){ try{ FEAT = (await IDB.get('feat')) || {}; }catch{ FEAT = {}; } } return FEAT; }
+async function tagCache(){ if (!TAGS){ try{ TAGS = (await IDB.get('tags')) || {}; }catch{ TAGS = {}; } } return TAGS; }
+function saveCaches(){ clearTimeout(cacheT); cacheT = setTimeout(() => { if (FEAT) IDB.set('feat', FEAT).catch(() => {}); if (TAGS) IDB.set('tags', TAGS).catch(() => {}); }, 500); }
+let reccoMode = LS.get('reccoMode', 'direct');
+async function fetchFeatures(ids){
+  const F = await featCache();
+  const need = [...new Set(ids)].filter(id => id && !(id in F));
+  for (let i = 0; i < need.length; i += 40){
+    const chunk = need.slice(i, i + 40); let items = null;
+    if (reccoMode === 'direct'){
+      try{
+        const r = await fetch('https://api.reccobeats.com/v1/audio-features?ids=' + chunk.join(','));
+        if (r.ok) items = (await r.json()).content || [];
+        else if (r.status === 429) break;
+      }catch{ reccoMode = 'proxy'; LS.set('reccoMode', 'proxy'); }
+    }
+    if (!items && reccoMode === 'proxy' && CLOUD){
+      try{ const {data, error} = await sb.functions.invoke('vibe-data', {body:{src:'recco', ids:chunk}});
+        if (error) st.vibeDataMissing = true; else items = data?.content || []; }catch{ st.vibeDataMissing = true; }
+    }
+    if (!items) break;
+    const byId = {};
+    items.forEach(x => { const m = String(x.href || '').match(/track\/([A-Za-z0-9]{22})/); const sid = m ? m[1] : (chunk.length === 1 ? chunk[0] : null); if (sid) byId[sid] = x; });
+    chunk.forEach(id => { const x = byId[id];
+      F[id] = x ? {energy:x.energy, valence:x.valence, danceability:x.danceability, acousticness:x.acousticness, speechiness:x.speechiness, tempo:x.tempo} : null; });
+  }
+  saveCaches(); return F;
+}
+const JUNK_TAGS = new Set(['seen live','favorites','favourite','favorite','favourites','albums i own','spotify','under 2000 listeners','my favorite','love','awesome','beautiful','amazing','cool','good','best','check out']);
+async function fetchTags(items){
+  const T = await tagCache();
+  if (!CLOUD || st.tagsOff) return T;
+  const need = items.filter(s => !(songKey(s) in T)).slice(0, 60);
+  for (let i = 0; i < need.length; i += 20){
+    const chunk = need.slice(i, i + 20);
+    try{
+      const {data, error} = await sb.functions.invoke('vibe-data', {body:{src:'lastfm', items:chunk.map(s => ({artist:firstArtist(s), track:s.name}))}});
+      if (error || data?.error){ st.tagsOff = true; st.vibeDataMissing = true; break; }
+      chunk.forEach((s, j) => { const a = norm(firstArtist(s));
+        T[songKey(s)] = (data?.tags?.[j] || []).map(t => String(t[0] || t).toLowerCase().trim()).filter(t => t && !JUNK_TAGS.has(t) && norm(t) !== a && t.length < 30).slice(0, 8); });
+    }catch{ st.tagsOff = true; st.vibeDataMissing = true; break; }
+  }
+  saveCaches(); return T;
+}
+function soundWords(x){
+  if (!x) return [];
+  const w = [];
+  if (x.energy != null){ if (x.energy < 0.45) w.push('Chill'); else if (x.energy > 0.72) w.push('High energy'); }
+  if (x.valence != null){ if (x.valence < 0.35) w.push('Moody'); else if (x.valence > 0.65) w.push('Upbeat'); }
+  if (x.tempo != null){ if (x.tempo < 95) w.push('Slow'); else if (x.tempo > 128) w.push('Fast'); }
+  if (x.danceability != null && x.danceability > 0.78) w.push('Danceable');
+  if (x.acousticness != null && x.acousticness > 0.5) w.push('Acoustic');
+  return w;
+}
+
+/* ---------- what a vibe sounds like, and what else fits it ---------- */
+const FEATS = ['energy','valence','danceability','acousticness','speechiness','tempo'];
+const fval = (x, f) => f === 'tempo' ? (x.tempo || 0) / 200 : x[f];
+function nameGenreMap(){
+  const m = new Map();
+  const add = a => { if (a?.name && a.id){ const g = artistGenres(a.id); if (g && g.length) m.set(norm(a.name), g); } };
+  ['short_term','medium_term','long_term'].forEach(r => (st.top[r]?.artists || []).forEach(add));
+  Object.values(meta).forEach(it => { if (it?.type === 'artist') add(it); else (it?.artists || []).forEach(add); });
+  vibes().forEach(v => v.songs.forEach(s => (s.artists || []).forEach(add)));
+  return m;
+}
+function genresOf(c, NG){ const g = itemGenres(c); return g.length ? g : (NG.get(norm(firstArtist(c))) || []); }
+async function vibeProfile(v, NG){
+  const songs = v.songs, n = songs.length || 1;
+  const artists = new Map(), genres = new Map(), tags = new Map();
+  songs.forEach(s => { const names = (s.artists?.length ? s.artists.map(a => a.name) : [firstArtist(s)]); names.forEach(a => artists.set(norm(a), (artists.get(norm(a)) || 0) + 1)); });
+  songs.forEach(s => genresOf(s, NG).forEach(g => genres.set(g, (genres.get(g) || 0) + 1)));
+  const F = await fetchFeatures(songs.map(s => s.id));
+  const fv = songs.map(s => F[s.id]).filter(Boolean), mean = {}, sd = {};
+  FEATS.forEach(f => { const xs = fv.map(x => fval(x, f)).filter(x => x != null && !isNaN(x));
+    if (xs.length){ const m = xs.reduce((a, b) => a + b, 0) / xs.length; mean[f] = m; sd[f] = Math.max(0.08, Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / xs.length)); } });
+  const T = await fetchTags(songs);
+  songs.forEach(s => (T[songKey(s)] || []).forEach(t => tags.set(t, (tags.get(t) || 0) + 1)));
+  const nopeArtists = new Set();
+  (v.nope || []).forEach(k => { const s = v.nopeItems?.[k]; if (s) nopeArtists.add(norm(firstArtist(s))); });
+  return {n, artists, genres, tags, mean, sd, nFeat:fv.length, nopeArtists};
+}
+function vibeSummary(P){
+  const w = P.nFeat >= 2 ? soundWords({...P.mean, tempo:P.mean.tempo != null ? P.mean.tempo * 200 : null}) : [];
+  const tags = [...P.tags.entries()].filter(x => x[1] >= Math.max(2, P.n * 0.25)).sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => titleCase(x[0]));
+  const g = [...P.genres.entries()].sort((a, b) => b[1] - a[1]).slice(0, 1).map(x => titleCase(x[0]));
+  return [...new Set([...w.slice(0, 3), ...tags, ...g])].slice(0, 5);
+}
+function prescore(c, P, NG){
+  let s = 0;
+  const names = c.artists?.length ? c.artists.map(a => a.name) : [firstArtist(c)];
+  const ac = Math.max(...names.map(a => P.artists.get(norm(a)) || 0));
+  s += Math.min(3, (ac / P.n) * 6);
+  const gs = genresOf(c, NG); if (gs.length){ s += Math.min(2, gs.reduce((t, g) => t + (P.genres.get(g) || 0), 0) / P.n / Math.max(1, gs.length) * 4); }
+  if (c.src === 'parent') s += 1.5;
+  if (c.plays) s += Math.min(0.8, Math.log10(1 + c.plays) * 0.4);
+  if (P.nopeArtists.has(norm(firstArtist(c))) && !ac) s -= 1;
+  return s;
+}
+function finalScore(c, P, F, T, NG){
+  let s = prescore(c, P, NG); const why = [];
+  const names = c.artists?.length ? c.artists.map(a => a.name) : [firstArtist(c)];
+  const best = names.map(a => [a, P.artists.get(norm(a)) || 0]).sort((a, b) => b[1] - a[1])[0];
+  if (c.src === 'parent') why.push(`In your ${vibeById(st.vibeOpen && vibeById(st.vibeOpen)?.parent)?.name || 'parent'} vibe`);
+  if (best && best[1]) why.push(`${best[0]} is on ${best[1]} song${best[1] === 1 ? '' : 's'} here`);
+  const x = F[c.id];
+  if (x && P.nFeat >= 2){
+    let d = 0, k = 0; FEATS.forEach(f => { if (P.mean[f] != null && fval(x, f) != null){ d += ((fval(x, f) - P.mean[f]) / P.sd[f]) ** 2; k++; } });
+    if (k){ const sim = Math.exp(-(d / k) / 2); s += sim * 4; if (sim > 0.55){ const ww = soundWords(x); why.push(ww.length ? 'Same sound: ' + ww.slice(0, 2).join(', ').toLowerCase() : 'Matches the sound of this vibe'); } }
+  }
+  const tg = T[songKey(c)] || [];
+  if (tg.length && P.tags.size){ const shared = tg.filter(t => P.tags.has(t)).sort((a, b) => P.tags.get(b) - P.tags.get(a));
+    if (shared.length){ s += Math.min(2, shared.reduce((t, g) => t + P.tags.get(g), 0) / P.n * 2); why.push('Tagged ' + shared.slice(0, 2).map(t => '“' + t + '”').join(' and ')); } }
+  if (why.length < 2){ const g = genresOf(c, NG).find(g => P.genres.has(g)); if (g) why.push('Fits ' + titleCase(g)); }
+  return {s, why:why.slice(0, 2).join(' · ')};
+}
+async function resolveIds(cands){
+  const todo = cands.filter(c => !c.id).slice(0, 20);
+  await pool(todo, 2, async c => {
+    const key = (c.name + '|' + c.sub).toLowerCase();
+    let m = TM[key];
+    if (m === undefined){
+      try{ const clean = x => String(x).replace(/"/g, '');
+        const j = await capi(`/search?type=track&limit=1&q=${encodeURIComponent(`track:"${clean(c.name)}" artist:"${clean(firstArtist(c))}"`)}`, 24 * 7);
+        const t = j.tracks?.items?.[0]; m = TM[key] = t ? {id:t.id, img:pickImg(t.album?.images), artists:t.artists.map(a => ({id:a.id, name:a.name}))} : null;
+      }catch(e){ if (/limiting|session/.test(e.message)) throw e; m = null; }
+    }
+    if (m){ c.id = m.id; c.k = 'track:' + m.id; c.img ||= m.img; c.artists = m.artists; c.url = 'https://open.spotify.com/track/' + m.id; }
+  }).catch(() => {});
+  LS.set('tmatch', TM);
+}
+async function computeSuggestions(v){
+  const S = st.vsug[v.id] = {busy:true, mine:[], fresh:[], err:null, n:v.songs.length};
+  if (st.tab === 'vibes') render();
+  try{
+    await fillGenres(v.songs);
+    for (const r of ['medium_term','short_term','long_term']) if (!st.top[r]) await loadTop(r).catch(() => {});
+    const NG = nameGenreMap();
+    const P = await vibeProfile(v, NG);
+    const sum = vibeSummary(P); if (JSON.stringify(sum) !== JSON.stringify(v.summary || [])){ v.summary = sum; LS.set('lists', lists); markDirty(); }
+    const taken = new Set(v.songs.map(songKey)), nope = new Set(v.nope || []);
+    const ok = c => c && c.name && !taken.has(songKey(c)) && !(c.k && nope.has(c.k));
+    // 1. From your own music
+    const mine = new Map(), put = (c, src, plays) => { if (!ok(c)) return; const sk = songKey(c); const p = mine.get(sk);
+      if (!p) mine.set(sk, {...slimTrack(c), src, plays:plays || 0}); else { if (src === 'parent') p.src = 'parent'; p.plays = Math.max(p.plays, plays || 0); } };
+    const par = v.parent && vibeById(v.parent); if (par) par.songs.forEach(s => put(s, 'parent'));
+    ['short_term','medium_term','long_term'].forEach(r => (st.top[r]?.tracks || []).forEach(t => put(t, 'mine', 5)));
+    await loadPlays();
+    const agg = new Map(), since = Date.now() - 730 * 864e5;
+    for (const p of PL){ if (p[0] < since || p[1] < 30000) continue; const sk = norm(p[2]) + '|' + norm(String(p[3]).split(', ')[0]);
+      const e = agg.get(sk) || {name:p[2], sub:p[3], id:p[4] || '', img:p[5] || '', aid:p[6] || '', c:0}; e.c++; e.id ||= p[4]; e.img ||= p[5]; agg.set(sk, e); }
+    for (const e of agg.values()) if (e.c >= 3) put({type:'track', id:e.id, k:e.id ? 'track:' + e.id : 'p:' + e.name + '|' + e.sub, name:e.name, sub:e.sub, img:e.img,
+      url:e.id ? 'https://open.spotify.com/track/' + e.id : '', artists:e.aid ? [{id:e.aid, name:String(e.sub).split(', ')[0]}] : []}, 'mine', e.c);
+    let mineL = [...mine.values()].map(c => ({c, p:prescore(c, P, NG)})).sort((a, b) => b.p - a.p).slice(0, 40).map(x => x.c);
+    await resolveIds(mineL);
+    mineL = mineL.filter(c => c.id && ok(c));
+    // 2. New to you: more by this vibe's artists, and songs in its genres
+    const knownNames = new Set(agg.keys());
+    const known = await buildKnown().catch(() => ({tracks:new Set()}));
+    const fresh = new Map(), putNew = t => { if (!t || !t.id) return; const c = fromTrack(t);
+      if (!ok(c) || known.tracks.has(c.id) || knownNames.has(songKey(c)) || mine.has(songKey(c)) || fresh.has(songKey(c))) return; fresh.set(songKey(c), {...c, src:'new'}); };
+    const topArtists = [...P.artists.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+    for (const [an] of topArtists){
+      const real = v.songs.flatMap(s => s.artists || []).find(a => norm(a.name) === an)?.name || an;
+      try{ const j = await capi(`/search?type=track&limit=10&q=${encodeURIComponent(`artist:"${real.replace(/"/g, '')}"`)}`, 24); (j.tracks?.items || []).forEach(putNew); }catch(e){ if (/limiting|session/.test(e.message)) throw e; }
+    }
+    const topG = [...P.genres.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]);
+    for (const g of topG) for (const off of [0, 10]){
+      try{ const j = await capi(`/search?type=track&limit=10&offset=${off}&q=${encodeURIComponent(`genre:"${g}"`)}`, 24); (j.tracks?.items || []).forEach(putNew); }catch(e){ if (/limiting|session/.test(e.message)) throw e; }
+    }
+    await fillGenres([...fresh.values()]);
+    let freshL = [...fresh.values()].map(c => ({c, p:prescore(c, P, NG)})).sort((a, b) => b.p - a.p).slice(0, 40).map(x => x.c);
+    // 3. Sound and tags for the best candidates, then the final order
+    const both = [...mineL, ...freshL];
+    const F = await fetchFeatures(both.map(c => c.id));
+    const T = await fetchTags([...mineL.slice(0, 30), ...freshL.slice(0, 30)]);
+    const rank = L => L.map(c => ({...c, ...finalScore(c, P, F, T, NG)})).sort((a, b) => b.s - a.s).slice(0, 12);
+    S.mine = rank(mineL); S.fresh = rank(freshL); S.ts = Date.now();
+    S.sound = P.nFeat >= 2;
+  }catch(e){ S.err = e.message; }
+  finally{ S.busy = false; if (st.tab === 'vibes') render(); }
+}
+
+/* ---------- save a vibe as a Spotify playlist (updates the same one every time) ---------- */
+function hasPlaylistScope(){ return /playlist-modify/.test(LS.get('tok', {}).scope || ''); }
+async function spWrite(method, path, body){
+  const tk = await getToken(); if (!tk) throw new Error('Your Spotify session ended. Connect again.');
+  await slot(); let r;
+  try{ r = await fetch(API + path, {method, headers:{Authorization:'Bearer ' + tk, 'Content-Type':'application/json'}, body:body ? JSON.stringify(body) : undefined}); }
+  finally{ release(); }
+  return r;
+}
+const errText = async r => { const j = await r.json().catch(() => ({})); return j?.error?.message || ('Spotify returned ' + r.status); };
+async function createPlaylist(v){
+  const body = {name:v.name, description:'Made with Rotation', public:false};
+  let r = await spWrite('POST', '/me/playlists', body);
+  if (r.status === 404 || r.status === 405){ const me = await api('/me'); r = await spWrite('POST', `/users/${encodeURIComponent(me.id)}/playlists`, body); }
+  if (!r.ok) throw new Error(await errText(r));
+  return (await r.json()).id;
+}
+async function fillPlaylist(pid, uris){
+  for (const part of ['items', 'tracks']){
+    let r = await spWrite('PUT', `/playlists/${pid}/${part}`, {uris:uris.slice(0, 100)});
+    if (r.status === 404 && part === 'items') continue;
+    if (r.status === 404) return 'gone';
+    if (!r.ok) throw new Error(await errText(r));
+    for (let i = 100; i < uris.length; i += 100){
+      r = await spWrite('POST', `/playlists/${pid}/${part}`, {uris:uris.slice(i, i + 100)});
+      if (!r.ok) throw new Error(await errText(r));
+    }
+    return 'ok';
+  }
+  return 'gone';
+}
+async function saveVibeToSpotify(v){
+  if (!hasPlaylistScope()){ st.vmsg = {scope:true}; render(); return; }
+  const uris = v.songs.filter(s => s.id).map(s => 'spotify:track:' + s.id);
+  if (!uris.length){ toast('Add some songs first.'); return; }
+  st.vsaving = true; st.vmsg = null; render();
+  try{
+    let fresh = false;
+    if (!v.spotifyId){ v.spotifyId = await createPlaylist(v); fresh = true; }
+    let res = await fillPlaylist(v.spotifyId, uris);
+    if (res === 'gone'){ v.spotifyId = await createPlaylist(v); fresh = true; res = await fillPlaylist(v.spotifyId, uris); }
+    v.savedAt = Date.now(); LS.set('lists', lists); markDirty();
+    toast(fresh ? `Made "${v.name}" on Spotify` : `Updated "${v.name}" on Spotify`);
+  }catch(e){ st.vmsg = {err:e.message}; if (/403|scope|permission|insufficient/i.test(e.message)) st.vmsg.scope = true; }
+  finally{ st.vsaving = false; render(); }
+}
+
 /* ---------- views ---------- */
 function art(it, cls = ''){
   const round = it.type === 'artist' ? ' round' : '';
@@ -862,7 +1142,7 @@ function topRow(it, pos, ms, extra){
   const h = ms == null ? '' : ms < 60000 ? '—' : fmtDur(ms);
   return `<li class="row"><span class="pos">${pos}</span>${art(it)}
     <div><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.sub)}</div>${extra ? `<div class="sub">${esc(extra)}</div>` : ''}</div>
-    <span class="hrs">${h}${h && h !== '—' ? '<small>listened</small>' : ''}</span></li>`;
+    <span class="rt"><span class="hrs">${h}${h && h !== '—' ? '<small>listened</small>' : ''}</span>${it.type === 'track' && it.id ? `<button class="vbtn" data-act="vpick" data-k="${esc(it.k)}" aria-label="Add ${esc(it.name)} to a vibe">＋</button>` : ''}</span></li>`;
 }
 function viewTop(){
   const d = st.top[st.range], type = st.topType;
@@ -974,7 +1254,8 @@ function viewDisc(){
       <div class="actions">
         ${r.item.url ? `<a class="btn primary" href="${esc(r.item.url)}" target="_blank" rel="noopener">Play on Spotify</a>` : ''}
         <button class="btn" data-act="open" data-k="${esc(r.item.k)}">Rank it</button>
-        <button class="btn" data-act="heard">I\u2019ve heard it</button>
+        ${r.item.type === 'track' ? `<button class="btn" data-act="vpick" data-k="${esc(r.item.k)}">Add to vibe</button>` : ''}
+        <button class="btn" data-act="heard">I’ve heard it</button>
         <button class="btn" data-act="nope">Not for me</button>
       </div></div>` : ''}
   </section>`;
@@ -1076,12 +1357,16 @@ function localMatches(type, q){
   for (const r of ['short_term','medium_term','long_term']){ const d = st.top[r]; if (d) d[type + 's'].forEach(it => pool.set(it.k, it)); }
   Object.values(meta).forEach(it => { if (it && it.type === type && !pool.has(it.k)) pool.set(it.k, it); });
   const n = norm(q), all = [...pool.values()];
-  if (!n) return all.filter(it => !tierOf(it.k)).slice(0, 8);
+  const vb = st.add?.vibeId && vibeById(st.add.vibeId);
+  if (!n) return all.filter(it => vb ? !inVibe(vb, it) : !tierOf(it.k)).slice(0, 8);
   return all.filter(it => norm(it.name).includes(n) || norm(it.sub).includes(n))
     .sort((a, b) => (norm(b.name).startsWith(n) ? 1 : 0) - (norm(a.name).startsWith(n) ? 1 : 0)).slice(0, 5);
 }
 function pickRow(it){
-  seen[it.k] = it; const t = tierOf(it.k);
+  seen[it.k] = it;
+  const vb = st.add?.vibeId && vibeById(st.add.vibeId);
+  if (vb){ const on = inVibe(vb, it); return `<button class="pick" data-act="add-pick" data-k="${esc(it.k)}">${art(it)}<div><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.sub)}</div></div><span class="go">${on ? '✓ Added' : 'Add'}</span></button>`; }
+  const t = tierOf(it.k);
   return `<button class="pick" data-act="add-pick" data-k="${esc(it.k)}">${art(it)}<div><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.sub)}</div></div>
     ${t ? `<span class="tierbtn" data-t="${t}" style="display:grid;place-items:center">${t}</span>` : '<span class="go">Add</span>'}</button>`;
 }
@@ -1092,7 +1377,7 @@ function renderAddResults(){
   const loc = localMatches(type, q), have = new Set(loc.map(x => x.k));
   const rem = (remote || []).filter(x => !have.has(x.k));
   let h = '';
-  if (loc.length) h += `<div class="grp">${q ? 'From your listening' : 'Your top ' + NOUN[type] + 's not ranked yet'}</div>` + loc.map(pickRow).join('');
+  if (loc.length) h += `<div class="grp">${q ? 'From your listening' : st.add.vibeId ? 'Your top songs' : 'Your top ' + NOUN[type] + 's not ranked yet'}</div>` + loc.map(pickRow).join('');
   if (q){
     if (rem.length) h += `<div class="grp">On Spotify</div>` + rem.map(pickRow).join('');
     else if (busy) h += `<p class="muted">Searching…</p>`;
@@ -1125,11 +1410,12 @@ function openAdd(t){
   for (const r of ['medium_term','short_term','long_term']) if (!st.top[r]) loadTop(r).then(renderAddResults).catch(() => {});
 }
 function renderSheet(){
+  if (st.vedit || st.vpick){ const el = $('#sheet'); el.hidden = false; el.innerHTML = st.vedit ? vibeEditSheet() : vibePickSheet(); if (!el.innerHTML){ el.hidden = true; } return; }
   if (st.add){
     const el = $('#sheet'), a = st.add; el.hidden = false;
     el.innerHTML = `<div class="scrim" data-act="add-close"></div>
-    <div class="panel" role="dialog" aria-modal="true" aria-label="Add to tier ${a.tier}">
-      <div class="addhead"><div class="lab t-${a.tier}">${a.tier}</div><div><div class="name">Add to ${a.tier}</div><div class="sub">Search for ${a.type === 'track' ? 'a song' : a.type === 'album' ? 'an album' : 'an artist'}</div></div></div>
+    <div class="panel" role="dialog" aria-modal="true" aria-label="Add to ${a.vibeId ? 'vibe' : 'tier ' + a.tier}">
+      <div class="addhead">${a.vibeId ? `<span class="vdot" style="background:${esc(vibeById(a.vibeId)?.color || '#888')};width:22px;height:22px"></span><div><div class="name">Add to ${esc(vibeById(a.vibeId)?.name || '')}</div>` : `<div class="lab t-${a.tier}">${a.tier}</div><div><div class="name">Add to ${a.tier}</div>`}<div class="sub">Search for ${a.type === 'track' ? 'a song' : a.type === 'album' ? 'an album' : 'an artist'}</div></div></div>
       <input id="addq" class="addq" type="search" value="${esc(a.q)}" placeholder="Type a name…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Search">
       <div id="addres"></div>
       <div class="sh-row" style="margin-top:14px"><button class="btn" data-act="add-close">Done</button></div>
@@ -1147,7 +1433,105 @@ function renderSheet(){
     <div class="tierpick">${TIERS.map(t => `<button class="tp t-${t}" data-act="pick" data-t="${t}" aria-pressed="${cur === t}">${t}</button>`).join('')}</div>
     ${cur ? `<div class="sh-row"><button class="btn" data-act="move" data-dir="-1">Move up within ${cur}</button><button class="btn" data-act="move" data-dir="1">Move down</button></div>` : ''}
     <div class="sh-row">${it.url ? `<a class="btn primary" href="${esc(it.url)}" target="_blank" rel="noopener">Open in Spotify</a>` : ''}
-      ${cur ? '<button class="btn" data-act="unrank">Remove ranking</button>' : ''}<button class="btn" data-act="close">Done</button></div>
+      ${it.type === 'track' ? `<button class="btn" data-act="vpick" data-k="${esc(it.k)}">Add to vibe</button>` : ''}${cur ? '<button class="btn" data-act="unrank">Remove ranking</button>' : ''}<button class="btn" data-act="close">Done</button></div>
+  </div>`;
+}
+function vibesTree(){
+  const all = vibes(), out = [];
+  const walk = (parent, depth) => all.filter(v => (v.parent || null) === parent && (parent !== null || !v.parent || !vibeById(v.parent))).forEach(v => { out.push([v, depth]); walk(v.id, depth + 1); });
+  walk(null, 0);
+  all.forEach(v => { if (!out.some(x => x[0] === v)) out.push([v, 0]); });
+  return out;
+}
+function vchips(v){ return (v.summary || []).length ? `<div class="vchips">${v.summary.map(w => `<span class="vchip">${esc(w)}</span>`).join('')}</div>` : ''; }
+function viewVibes(){
+  if (st.vibeOpen && vibeById(st.vibeOpen)) return viewVibe(vibeById(st.vibeOpen));
+  const tree = vibesTree();
+  return `<section class="wrap">
+    <h1 class="page-title">Vibes</h1>
+    <p class="lede">Group your songs by mood. A song can be in as many vibes as you like, and each vibe suggests more songs that fit.</p>
+    <div class="actions" style="margin-bottom:18px"><button class="btn primary" data-act="v-new">+ New vibe</button></div>
+    ${tree.length ? tree.map(([v, d]) => `<button class="vcard" data-act="v-open" data-id="${esc(v.id)}" style="margin-left:${Math.min(d, 3) * 22}px;width:calc(100% - ${Math.min(d, 3) * 22}px)">
+        <span class="vdot" style="background:${esc(v.color)}"></span>
+        <span><span class="name" style="display:block">${esc(v.name)}</span><span class="sub">${v.songs.length} song${v.songs.length === 1 ? '' : 's'}${v.spotifyId ? ' · on Spotify' : ''}</span>${vchips(v)}</span>
+        <span class="chev" aria-hidden="true">›</span></button>`).join('')
+      : `<p class="muted">No vibes yet. Make one like “Chill rap” or “Poker hype,” then add songs from here or with the ＋ button on any song in Top or Stats.</p>`}
+  </section>`;
+}
+function sugRow(c){
+  seen[c.k] = c;
+  return `<li class="srow">${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener" aria-label="Play ${esc(c.name)}">${art(c)}</a>` : art(c)}
+    <div><div class="name">${esc(c.name)}</div><div class="sub">${esc(c.sub)}</div>${c.why ? `<div class="why2">${esc(c.why)}</div>` : ''}
+    <div class="actions"><button class="btn small primary" data-act="v-sug-add" data-k="${esc(c.k)}">Add</button><button class="btn small" data-act="v-sug-no" data-k="${esc(c.k)}">Not this vibe</button></div></div></li>`;
+}
+function viewVibe(v){
+  const par = v.parent && vibeById(v.parent);
+  const S = st.vsug[v.id];
+  let body;
+  if (st.vtab === 'songs'){
+    body = v.songs.length ? `<ul class="list">${v.songs.map(s => { seen[s.k] = s; return `<li class="row nopos">${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener" aria-label="Play ${esc(s.name)}">${art(s)}</a>` : art(s)}
+        <div><div class="name">${esc(s.name)}</div><div class="sub">${esc(s.sub)}</div></div>
+        <button class="xbtn" data-act="v-rm" data-k="${esc(s.k)}" aria-label="Remove ${esc(s.name)} from ${esc(v.name)}">×</button></li>`; }).join('')}</ul>`
+      : `<p class="muted">No songs yet. Tap Add songs, or use the ＋ button on any song in Top or Stats.</p>`;
+  } else {
+    if (v.songs.length < 3) body = `<p class="muted">Add at least 3 songs so Rotation can learn what this vibe sounds like.</p>`;
+    else if (!S || (!S.busy && !S.ts && !S.err) || (!S.busy && S.n !== v.songs.length && Date.now() - (S.ts || 0) > 60e3)){ setTimeout(() => computeSuggestions(v), 0); body = `<p class="muted">Finding songs that fit…</p>`; }
+    else if (S.busy) body = `<p class="muted">Finding songs that fit… this can take up to a minute the first time.</p>`;
+    else if (S.err) body = `<p class="err">${esc(S.err)}</p><button class="btn" data-act="v-sug-refresh">Try again</button>`;
+    else {
+      body = (S.mine.length ? `<h2 class="h2">From your music</h2><ul class="list">${S.mine.map(sugRow).join('')}</ul>` : '')
+        + (S.fresh.length ? `<h2 class="h2">New to you</h2><ul class="list">${S.fresh.map(sugRow).join('')}</ul>` : '')
+        + (!S.mine.length && !S.fresh.length ? '<p class="muted">Nothing new fits yet. Add a few more songs, then refresh.</p>' : '')
+        + (st.vibeDataMissing ? `<p class="note" style="margin-top:14px">${S.sound ? 'Listener tags are off' : 'Sound and tag matching are off'} until the vibe-data function is set up in Supabase, so suggestions use artists and genres only.</p>` : '')
+        + `<div class="foot"><span>Add or skip songs to teach this vibe.</span><button class="btn" data-act="v-sug-refresh">Refresh</button></div>`;
+    }
+  }
+  const msg = st.vmsg ? (st.vmsg.scope
+      ? `<p class="note">Rotation needs your OK to edit playlists. <button class="linkbtn" style="color:var(--accent)" data-act="v-scope">Allow playlist access</button></p>`
+      : `<p class="err">${esc(st.vmsg.err || '')}</p>`) : '';
+  return `<section class="wrap">
+    <button class="linkbtn" data-act="v-back">‹ All vibes</button>
+    <div class="vhead"><span class="vdot" style="background:${esc(v.color)};width:18px;height:18px"></span><h1 class="page-title" style="margin:0">${esc(v.name)}</h1></div>
+    ${par ? `<p class="note" style="margin:4px 0 0">Inside ${esc(par.name)}</p>` : ''}
+    ${vchips(v)}
+    <div class="actions" style="margin:16px 0 10px">
+      <button class="btn primary" data-act="v-add-songs">Add songs</button>
+      <button class="btn" data-act="v-spotify" ${st.vsaving ? 'disabled' : ''}>${st.vsaving ? 'Saving…' : v.spotifyId ? 'Update on Spotify' : 'Save to Spotify'}</button>
+      <button class="btn" data-act="v-edit">Edit</button>
+    </div>
+    ${msg}
+    ${seg('vtab', [['songs', `Songs (${v.songs.length})`], ['sug', 'Suggested']])}
+    ${body}
+  </section>`;
+}
+function vibeEditSheet(){
+  const e = st.vedit, v = e.id ? vibeById(e.id) : null;
+  const parents = vibes().filter(p => !v || (p.id !== v.id && !isDescendant(p, v.id)));
+  return `<div class="scrim" data-act="close"></div>
+  <div class="panel" role="dialog" aria-modal="true" aria-label="${v ? 'Edit vibe' : 'New vibe'}">
+    <h2 style="font-size:24px;margin-bottom:12px">${v ? 'Edit vibe' : 'New vibe'}</h2>
+    <div class="grp">Name</div>
+    <input id="vname" class="addq" value="${esc(e.name)}" placeholder="e.g. Chill rap" maxlength="40" autocomplete="off">
+    <div class="grp">Color</div>
+    <div class="swatches">${VCOLORS.map(c => `<button class="sw" style="background:${c}" data-act="v-color" data-c="${c}" aria-pressed="${e.color === c}" aria-label="Color"></button>`).join('')}</div>
+    <div class="grp">Inside another vibe (optional)</div>
+    <select id="vparent" class="vsel"><option value="">None</option>${parents.map(p => `<option value="${esc(p.id)}" ${e.parent === p.id ? 'selected' : ''}>${esc(vibePath(p))}</option>`).join('')}</select>
+    <div class="sh-row"><button class="btn primary" data-act="v-save">${v ? 'Save' : 'Create vibe'}</button><button class="btn" data-act="close">Cancel</button></div>
+    ${v ? `<div class="sh-row" style="margin-top:18px">${v.spotifyId ? '<button class="btn" data-act="v-unlink">Make a new Spotify playlist next time</button>' : ''}
+      <button class="btn" data-act="v-del" style="color:var(--err)">${e.confirmDel ? 'Tap again to delete' : 'Delete vibe'}</button></div>` : ''}
+  </div>`;
+}
+function vibePickSheet(){
+  const it = itemOf(st.vpick);
+  if (!it) return '';
+  return `<div class="scrim" data-act="close"></div>
+  <div class="panel" role="dialog" aria-modal="true" aria-label="Add ${esc(it.name)} to vibes">
+    <div class="sh-head">${art(it)}<div><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.sub)}</div></div></div>
+    <div class="grp">Add to vibes</div>
+    ${vibesTree().map(([v, d]) => { const on = inVibe(v, it); return `<button class="vtoggle" data-act="vpick-toggle" data-id="${esc(v.id)}" style="padding-left:${Math.min(d, 3) * 18}px">
+      <span class="vdot" style="background:${esc(v.color)}"></span><span class="name">${esc(v.name)}</span><span class="check ${on ? 'on' : ''}">${on ? '✓' : ''}</span></button>`; }).join('') || '<p class="muted">No vibes yet. Make your first one below.</p>'}
+    <div class="field" style="margin-top:14px"><input id="vpname" placeholder="New vibe name" maxlength="40" autocomplete="off" aria-label="New vibe name"><button class="btn" data-act="vpick-new">Create</button></div>
+    <div class="sh-row"><button class="btn primary" data-act="close">Done</button></div>
   </div>`;
 }
 function render(){
@@ -1155,7 +1539,7 @@ function render(){
   $('#nav').hidden = !connected; $('#signout').hidden = !connected;
   if (!connected){ $('#app').innerHTML = viewSetup(); renderSheet(); return; }
   document.querySelectorAll('#nav button').forEach(b => b.dataset.tab === st.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
-  $('#app').innerHTML = ({top:viewTop, rank:viewRank, discover:viewDisc, updates:viewUpd, stats:viewStats}[st.tab] || viewTop)();
+  $('#app').innerHTML = ({top:viewTop, rank:viewRank, vibes:viewVibes, discover:viewDisc, updates:viewUpd, stats:viewStats}[st.tab] || viewTop)();
   renderSheet();
   if (st.tab === 'top' && !st.top[st.range] && !st.topBusy && !st.topErr) fetchTop();
   pollRecent();
@@ -1172,13 +1556,55 @@ document.addEventListener('click', e => {
   else if (a === 'open'){ st.add = null; st.sheet = b.dataset.k; renderSheet(); }
   else if (a === 'addto') openAdd(b.dataset.t);
   else if (a === 'add-close'){ st.add = null; render(); }
+  else if (a === 'add-pick' && st.add?.vibeId){
+    const it = itemOf(b.dataset.k), v = vibeById(st.add.vibeId); if (!it || !v) return;
+    const on = !inVibe(v, it); setInVibe(v, it, on); toast(on ? `${it.name} added to ${v.name}` : `Removed from ${v.name}`);
+    renderAddResults(); render();
+  }
   else if (a === 'add-pick'){
     const it = itemOf(b.dataset.k), t = st.add?.tier; if (!it || !t) return;
     setTier(it, t); toast(`${it.name} added to ${t}`);
     st.add.q = ''; st.add.remote = []; const inp = $('#addq'); if (inp){ inp.value = ''; inp.focus(); }
     renderAddResults(); render();
   }
-  else if (a === 'close'){ st.sheet = null; renderSheet(); }
+  else if (a === 'close'){ st.sheet = null; st.vedit = null; st.vpick = null; renderSheet(); }
+  else if (a === 'vpick'){ st.add = null; st.sheet = null; st.vpick = b.dataset.k; renderSheet(); }
+  else if (a === 'vpick-toggle'){ const v = vibeById(b.dataset.id), it = itemOf(st.vpick); if (v && it){ setInVibe(v, it, !inVibe(v, it)); renderSheet(); if (st.tab === 'vibes') render(); } }
+  else if (a === 'vpick-new'){ const name = ($('#vpname')?.value || '').trim(); if (!name){ toast('Type a name first.'); return; }
+    const v = {id:'v' + Date.now().toString(36) + rint(1e6).toString(36), name, color:VCOLORS[vibes().length % VCOLORS.length], parent:null, songs:[], nope:[], summary:[]};
+    vibes().push(v); const it = itemOf(st.vpick); if (it) setInVibe(v, it, true); else { LS.set('lists', lists); markDirty(); } renderSheet(); toast(`Made ${name}`); }
+  else if (a === 'v-new'){ st.vedit = {id:null, name:'', color:VCOLORS[vibes().length % VCOLORS.length], parent:''}; renderSheet(); setTimeout(() => $('#vname')?.focus(), 50); }
+  else if (a === 'v-edit'){ const v = vibeById(st.vibeOpen); if (v){ st.vedit = {id:v.id, name:v.name, color:v.color, parent:v.parent || ''}; renderSheet(); } }
+  else if (a === 'v-color'){ st.vedit.name = $('#vname')?.value ?? st.vedit.name; st.vedit.parent = $('#vparent')?.value ?? st.vedit.parent; st.vedit.color = b.dataset.c; renderSheet(); }
+  else if (a === 'v-save'){
+    const e = st.vedit, name = ($('#vname')?.value || '').trim(), parent = $('#vparent')?.value || null;
+    if (!name){ toast('Give your vibe a name.'); return; }
+    if (e.id){ const v = vibeById(e.id); Object.assign(v, {name, color:e.color, parent}); }
+    else { const v = {id:'v' + Date.now().toString(36) + rint(1e6).toString(36), name, color:e.color, parent, songs:[], nope:[], summary:[]}; vibes().push(v); st.vibeOpen = v.id; LS.set('vibeOpen', v.id); st.vtab = 'songs'; }
+    LS.set('lists', lists); markDirty(); st.vedit = null; render(); window.scrollTo(0, 0);
+  }
+  else if (a === 'v-del'){
+    const e = st.vedit; if (!e.confirmDel){ e.name = $('#vname')?.value ?? e.name; e.confirmDel = true; renderSheet(); return; }
+    const v = vibeById(e.id); if (v){ vibes().forEach(x => { if (x.parent === v.id) x.parent = v.parent || null; }); lists.vibes = vibes().filter(x => x !== v); }
+    LS.set('lists', lists); markDirty(); st.vedit = null; st.vibeOpen = null; LS.set('vibeOpen', null); render(); toast('Vibe deleted');
+  }
+  else if (a === 'v-unlink'){ const v = vibeById(st.vedit.id); if (v){ v.spotifyId = null; LS.set('lists', lists); markDirty(); } st.vedit = null; render(); toast('Next save makes a new Spotify playlist'); }
+  else if (a === 'v-open'){ st.vibeOpen = b.dataset.id; LS.set('vibeOpen', st.vibeOpen); st.vtab = 'songs'; st.vmsg = null; render(); window.scrollTo(0, 0); }
+  else if (a === 'v-back'){ st.vibeOpen = null; LS.set('vibeOpen', null); st.vmsg = null; render(); }
+  else if (a === 'v-add-songs'){ st.sheet = null; st.add = {vibeId:st.vibeOpen, type:'track', q:'', remote:[]}; renderSheet(); setTimeout(() => $('#addq')?.focus(), 50);
+    for (const r of ['medium_term','short_term','long_term']) if (!st.top[r]) loadTop(r).then(renderAddResults).catch(() => {}); }
+  else if (a === 'v-rm'){ const v = vibeById(st.vibeOpen), it = v?.songs.find(s => s.k === b.dataset.k); if (it){ setInVibe(v, it, false); render(); toast('Removed'); } }
+  else if (a === 'v-sug-add' || a === 'v-sug-no'){
+    const v = vibeById(st.vibeOpen), S = st.vsug[v?.id], it = itemOf(b.dataset.k); if (!v || !it) return;
+    if (a === 'v-sug-add'){ setInVibe(v, it, true); toast(`Added to ${v.name}`); }
+    else { v.nope = [...new Set([...(v.nope || []), it.k])]; v.nopeItems = {...(v.nopeItems || {}), [it.k]:{name:it.name, sub:it.sub, artists:it.artists || []}}; LS.set('lists', lists); markDirty(); }
+    if (S){ S.mine = S.mine.filter(c => c.k !== it.k); S.fresh = S.fresh.filter(c => c.k !== it.k); S.n = v.songs.length; }
+    render();
+  }
+  else if (a === 'v-sug-refresh'){ const v = vibeById(st.vibeOpen); if (v) computeSuggestions(v); }
+  else if (a === 'v-spotify'){ const v = vibeById(st.vibeOpen); if (v) saveVibeToSpotify(v); }
+  else if (a === 'v-scope'){ st.vmsg = null; login(); }
+
   else if (a === 'pick'){ const t = b.dataset.t; setTier(itemOf(st.sheet), t); st.sheet = null; render(); toast('Ranked ' + t); }
   else if (a === 'unrank'){ setTier(itemOf(st.sheet), null); st.sheet = null; render(); toast('Ranking removed'); }
   else if (a === 'move'){ moveInTier(st.sheet, Number(b.dataset.dir)); render(); }
@@ -1242,7 +1668,7 @@ document.addEventListener('change', async e => {
   }catch(err){ st.importMsg = {text:err.message, err:true}; }
   render();
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && (st.sheet || st.add)){ st.sheet = null; st.add = null; render(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && (st.sheet || st.add || st.vedit || st.vpick)){ st.sheet = null; st.add = null; st.vedit = null; st.vpick = null; render(); } });
 
 (async () => {
   try{ await handleCallback(); }catch(e){ st.authErr = e.message; }
