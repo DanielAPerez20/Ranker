@@ -231,7 +231,10 @@ async function handleCallback(){
   const q = new URLSearchParams(location.search);
   if (!q.has('code') && !q.has('error')) return;
   history.replaceState(null, '', REDIRECT);
-  if (q.get('error')) throw new Error(q.get('error') === 'access_denied' ? 'Spotify connection was cancelled.' : 'Spotify returned an error: ' + q.get('error'));
+  if (q.get('error')){
+    const d = (q.get('error_description') || '').replace(/\+/g, ' ');
+    throw new Error(q.get('error') === 'access_denied' ? 'Spotify connection was cancelled.' : 'Sign-in failed: ' + (d || q.get('error')) + ' (' + q.get('error') + ')');
+  }
   if (q.get('state') !== LS.get('oauth_state')) throw new Error('The login check didn\u2019t match. Tap Connect Spotify again.');
   const r = await fetch('https://accounts.spotify.com/api/token', {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'},
     body:new URLSearchParams({client_id:getCid(), grant_type:'authorization_code', code:q.get('code'), redirect_uri:REDIRECT, code_verifier:LS.get('pkce')})});
