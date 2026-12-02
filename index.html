@@ -180,7 +180,10 @@ let user = null;
 /* ---------- constants & state ---------- */
 const API = 'https://api.spotify.com/v1';
 const SCOPES = 'user-read-email user-top-read user-read-recently-played user-library-read user-follow-read';
-const REDIRECT = location.origin + location.pathname;
+// Always use the exact address registered with Spotify and Supabase, however the page was opened.
+const APP_URL = 'https://danielaperez20.github.io/Ranker/';
+if (location.origin === new URL(APP_URL).origin && location.origin + location.pathname !== APP_URL) location.replace(APP_URL + location.search + location.hash);
+const REDIRECT = location.origin === new URL(APP_URL).origin ? APP_URL : location.origin + location.pathname;
 const TIERS = ['S','A','B','C','D'];
 const TW = {S:5, A:4, B:3, C:2, D:0};
 const NOUN = {artist:'artist', album:'album', track:'song'};
