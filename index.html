@@ -100,7 +100,8 @@ code{font-size:13px;background:var(--surface);border:1px solid var(--line);borde
 #sheet{position:fixed;inset:0;z-index:20}
 #sheet[hidden]{display:none}
 .scrim{position:absolute;inset:0;background:rgba(10,6,18,.5)}
-.panel{max-height:88vh;overflow-y:auto;position:absolute;left:0;right:0;bottom:0;max-width:640px;margin:0 auto;background:var(--surface);border-radius:22px 22px 0 0;padding:22px 18px calc(22px + env(safe-area-inset-bottom,0px));animation:up .22s ease-out}
+.panel{max-height:88vh;overflow-y:auto;position:absolute;left:0;right:0;bottom:0;max-width:640px;margin:0 auto;background:var(--surface);border-radius:22px 22px 0 0;padding:22px 18px calc(22px + env(safe-area-inset-bottom,0px))}
+#sheet.opening .panel{animation:up .22s ease-out}
 @keyframes up{from{transform:translateY(100%)}to{transform:none}}
 .sh-head{display:grid;grid-template-columns:64px minmax(0,1fr);gap:14px;align-items:center;margin-bottom:18px}
 .sh-head .art{width:64px;height:64px}
@@ -204,7 +205,7 @@ nav button[aria-current=page]{color:var(--accent)}
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v27</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v28</small></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button></span>
 </header>
 <main id="app"></main>
@@ -1796,15 +1797,34 @@ function openAdd(t){
   setTimeout(() => $('#addq')?.focus(), 50);
   for (const r of ['medium_term','short_term','long_term']) if (!st.top[r]) loadTop(r).then(renderAddResults).catch(() => {});
 }
+// Popups are drawn into a buffer first, and the screen only changes when the popup's content does,
+// so background updates don't replay the slide-in or wipe what you're typing.
+let SBUF = {hidden:true, innerHTML:''};
 function renderSheet(){
-  if (st.vedit || st.vpick || st.snd){ const el = $('#sheet'); el.hidden = false; el.innerHTML = st.vedit ? vibeEditSheet() : st.snd ? soundSheet() : vibePickSheet(); if (!el.innerHTML){ el.hidden = true; } return; }
-  if (st.syncSheet){ const el = $('#sheet'); el.hidden = false; el.innerHTML = `<div class="scrim" data-act="close"></div><div class="panel" role="dialog" aria-modal="true" aria-label="Saving">
+  const real = $('#sheet');
+  SBUF = {hidden:real.hidden, innerHTML:real._last || ''};
+  drawSheet();
+  if (SBUF.hidden || !SBUF.innerHTML){ if (!real.hidden || real._last){ real.hidden = true; real.innerHTML = ''; real._last = ''; } return; }
+  const html = SBUF.innerHTML;
+  if (!real.hidden && real._last === html) return;
+  const wasOpen = !real.hidden && !!real._last;
+  const panel = real.querySelector('.panel'), top = panel ? panel.scrollTop : 0;
+  const act = document.activeElement, fid = act && real.contains(act) && act.id ? act.id : null;
+  const fval = fid ? act.value : null, fsel = fid && act.selectionStart != null ? act.selectionStart : null;
+  real.innerHTML = html; real._last = html; real.hidden = false;
+  if (!wasOpen){ real.classList.add('opening'); setTimeout(() => real.classList.remove('opening'), 300); }
+  const np = real.querySelector('.panel'); if (np && wasOpen) np.scrollTop = top;
+  if (fid){ const el = document.getElementById(fid); if (el){ if (fval != null && 'value' in el) el.value = fval; el.focus(); try{ if (fsel != null) el.setSelectionRange(fsel, fsel); }catch{} } }
+}
+function drawSheet(){
+  if (st.vedit || st.vpick || st.snd){ const el = SBUF; el.hidden = false; el.innerHTML = st.vedit ? vibeEditSheet() : st.snd ? soundSheet() : vibePickSheet(); if (!el.innerHTML){ el.hidden = true; } return; }
+  if (st.syncSheet){ const el = SBUF; el.hidden = false; el.innerHTML = `<div class="scrim" data-act="close"></div><div class="panel" role="dialog" aria-modal="true" aria-label="Saving">
       <h2 style="font-size:24px;margin-bottom:8px">Not saved to your account</h2><p class="err" style="margin:0 0 12px">${esc(SYNC.msg)}</p>
       <p class="note">Your changes are safe on this device and will upload once saving works.</p>
       <div class="sh-row"><button class="btn primary" data-act="sync-now">Sync now</button><button class="btn" data-act="close">Close</button></div></div>`; return; }
-  if (st.info){ const el = $('#sheet'); el.innerHTML = infoSheet(); el.hidden = !el.innerHTML; return; }
+  if (st.info){ const el = SBUF; el.innerHTML = infoSheet(); el.hidden = !el.innerHTML; return; }
   if (st.add){
-    const el = $('#sheet'), a = st.add; el.hidden = false;
+    const el = SBUF, a = st.add; el.hidden = false;
     el.innerHTML = `<div class="scrim" data-act="add-close"></div>
     <div class="panel" role="dialog" aria-modal="true" aria-label="Add to ${a.vibeId ? 'vibe' : 'tier ' + a.tier}">
       <div class="addhead">${a.vibeId ? `<span class="vdot" style="background:${esc(vibeById(a.vibeId)?.color || '#888')};width:22px;height:22px"></span><div><div class="name">Add to ${esc(vibeById(a.vibeId)?.name || '')}</div>` : `<div class="lab t-${a.tier}">${a.tier}</div><div><div class="name">Add to ${a.tier}</div>`}<div class="sub">Search for ${a.type === 'track' ? 'a song' : a.type === 'album' ? 'an album' : 'an artist'}</div></div></div>
@@ -1814,7 +1834,7 @@ function renderSheet(){
     </div>`;
     renderAddResults(); return;
   }
-  const el = $('#sheet');
+  const el = SBUF;
   const it = st.sheet && itemOf(st.sheet);
   if (!it){ el.hidden = true; el.innerHTML = ''; return; }
   const cur = tierOf(it.k);
