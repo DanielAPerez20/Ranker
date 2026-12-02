@@ -204,7 +204,7 @@ nav button[aria-current=page]{color:var(--accent)}
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v25</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v26</small></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button></span>
 </header>
 <main id="app"></main>
@@ -249,7 +249,7 @@ const CONFIG = {
 const getCid = () => CONFIG.spotifyClientId || LS.get('cid');
 const CLOUD = !!(CONFIG.supabaseUrl && CONFIG.supabaseKey && CONFIG.spotifyClientId && window.supabase);
 const sb = CLOUD ? window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey,
-  {auth:{flowType:'implicit', persistSession:true, autoRefreshToken:true, detectSessionInUrl:true}}) : null;
+  {auth:{flowType:'implicit', persistSession:true, autoRefreshToken:true, detectSessionInUrl:true, lock:async (name, wait, fn) => await fn()}}) : null;
 let user = null;
 
 /* ---------- constants & state ---------- */
@@ -576,10 +576,12 @@ let syncT;
 function markDirty(){ LS.set('dirty', true); if (!CLOUD || !user) return; clearTimeout(syncT); syncT = setTimeout(cloudPush, 1500); }
 // Save status, shown next to Sign out so a failed save never goes unnoticed.
 const SYNC = {state:'idle', msg:'', at:0};
+const within = (p, ms = 20000) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 function friendlySyncError(m){
   m = String(m || '');
   if (/user_data|schema cache|does not exist|relation/i.test(m)) return 'Your account\u2019s tables aren\u2019t set up in Supabase yet. Run supabase-setup.sql in Supabase \u2192 SQL Editor, then tap Sync now.';
   if (/row-level security|permission|42501|401|JWT/i.test(m)) return 'Supabase refused the save. Sign out and back in, then tap Sync now.';
+  if (/timeout/i.test(m)) return 'Supabase didn\u2019t answer. Close any other tabs with Rotation open, refresh this page, then tap Sync now.';
   if (/fetch|network|Failed/i.test(m)) return 'Couldn\u2019t reach Supabase. Check your connection, then tap Sync now.';
   return m;
 }
@@ -596,7 +598,7 @@ async function cloudPush(){
   const m = {}; keep.forEach(k => { if (meta[k]) m[k] = meta[k]; });
   setSync('saving');
   let error;
-  try{ ({error} = await sb.from('user_data').upsert({user_id:user.id, ranks, meta:m, lists, updated_at:new Date().toISOString()})); }
+  try{ ({error} = await within(sb.from('user_data').upsert({user_id:user.id, ranks, meta:m, lists, updated_at:new Date().toISOString()}))); }
   catch(e){ error = e; }
   if (error){ console.warn('save failed', error.message); setSync('error', friendlySyncError(error.message)); return false; }
   LS.set('dirty', false); LS.set('synced_' + user.id, true); LS.set('pulledAt', Date.now()); setSync('saved');
@@ -605,7 +607,7 @@ async function cloudPush(){
 async function cloudPull(){
   if (!CLOUD || !user) return;
   let data, error;
-  try{ ({data, error} = await sb.from('user_data').select('ranks,meta,lists').eq('user_id', user.id).maybeSingle()); }catch(e){ error = e; }
+  try{ ({data, error} = await within(sb.from('user_data').select('ranks,meta,lists').eq('user_id', user.id).maybeSingle())); }catch(e){ error = e; }
   if (error){ console.warn('load failed', error.message); setSync('error', friendlySyncError(error.message)); return; }
   LS.set('pulledAt', Date.now());
   const firstHere = !LS.get('synced_' + user.id), dirty = LS.get('dirty', false);
@@ -2180,7 +2182,7 @@ document.addEventListener('click', e => {
     if (SYNC.state === 'error'){ st.syncSheet = true; renderSheet(); }
     else toast(SYNC.at ? 'Saved to your account ' + ago(new Date(SYNC.at).toISOString()) : 'Saved to your account');
   }
-  else if (a === 'sync-now'){ b.disabled = true; b.textContent = 'Syncing\u2026'; (async () => { const ok = await cloudPush(); if (ok) await cloudPull(); st.syncSheet = SYNC.state === 'error'; renderSheet(); toast(ok ? 'Synced' : 'Still not saved'); })(); }
+  else if (a === 'sync-now'){ b.disabled = true; b.textContent = 'Syncing\u2026'; (async () => { let ok = false; try{ ok = await cloudPush(); if (ok) await within(cloudPull(), 30000); }catch(e){ setSync('error', friendlySyncError(e.message)); } st.syncSheet = SYNC.state === 'error'; renderSheet(); toast(ok ? 'Synced' : 'Still not saved'); })(); }
   else if (a === 'lib-more'){ st.libShow += 100; render(); }
   else if (a === 'lgenre'){ const g = b.dataset.g; st.libGenres = st.libGenres.includes(g) ? st.libGenres.filter(x => x !== g) : [...st.libGenres, g]; LS.set('libGenres', st.libGenres); st.libShow = 100; render(); }
   else if (a === 'lgenre-clear'){ st.libGenres = []; LS.set('libGenres', []); render(); }
@@ -2318,7 +2320,7 @@ document.addEventListener('visibilitychange', () => {
   try{ await handleCallback(); }catch(e){ st.authErr = e.message; }
   if (CLOUD){
     const {data} = await sb.auth.getSession(); user = data.session?.user || null; saveSyncToken(data.session);
-    sb.auth.onAuthStateChange((ev, sess) => { const was = user?.id; user = sess?.user || null; saveSyncToken(sess); if (user && user.id !== was) cloudPull(); });
+    sb.auth.onAuthStateChange((ev, sess) => { const was = user?.id; user = sess?.user || null; setTimeout(() => { saveSyncToken(sess); if (user && user.id !== was) cloudPull(); }, 0); });
     if (user && !LS.get('tok') && !st.authErr){
       // Spotify already approved this app at sign-in, so this hop comes straight back.
       let last = 0; try{ last = Number(sessionStorage.getItem('rot_hop')) || 0; }catch{}
