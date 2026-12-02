@@ -100,7 +100,7 @@ code{font-size:13px;background:var(--surface);border:1px solid var(--line);borde
 #sheet{position:fixed;inset:0;z-index:20}
 #sheet[hidden]{display:none}
 .scrim{position:absolute;inset:0;background:rgba(10,6,18,.5)}
-.panel{position:absolute;left:0;right:0;bottom:0;max-width:640px;margin:0 auto;background:var(--surface);border-radius:22px 22px 0 0;padding:22px 18px calc(22px + env(safe-area-inset-bottom,0px));animation:up .22s ease-out}
+.panel{max-height:88vh;overflow-y:auto;position:absolute;left:0;right:0;bottom:0;max-width:640px;margin:0 auto;background:var(--surface);border-radius:22px 22px 0 0;padding:22px 18px calc(22px + env(safe-area-inset-bottom,0px));animation:up .22s ease-out}
 @keyframes up{from{transform:translateY(100%)}to{transform:none}}
 .sh-head{display:grid;grid-template-columns:64px minmax(0,1fr);gap:14px;align-items:center;margin-bottom:18px}
 .sh-head .art{width:64px;height:64px}
@@ -127,11 +127,22 @@ nav button[aria-current=page]{color:var(--accent)}
 .card .steps{margin:10px 0 14px}
 .filepick{position:relative}
 .filepick input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.hrs{text-align:right;font:700 17px "Bricolage Grotesque",sans-serif;white-space:nowrap}
+.hrs small{display:block;font:500 12px Figtree,sans-serif;color:var(--muted)}
+.lab,.cells{cursor:pointer}
+.empty-cell{pointer-events:none}
+.addhead{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.addhead .lab{display:grid;place-items:center;font-family:"Bricolage Grotesque",sans-serif;font-weight:800;color:#fff;width:44px;height:44px;min-height:0;font-size:22px;border-radius:10px;cursor:default}
+.addq{width:100%;min-height:48px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);padding:0 14px;font-size:16px}
+.grp{font-size:13px;font-weight:600;color:var(--muted);margin:14px 0 2px}
+.pick{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;padding:8px 0;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;color:inherit;cursor:pointer}
+.pick .art{width:48px;height:48px}
+.pick .go{font-weight:600;font-size:14px;color:var(--accent)}
 </style>
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v8</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v9</small></span>
   <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button>
 </header>
 <main id="app"></main>
@@ -734,6 +745,39 @@ function viewSetup(){
     <div class="actions"><button class="btn primary" data-act="connect">Connect Spotify</button><button class="btn" data-act="resetcid">Change Client ID</button></div>
   </section>`;
 }
+const norm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+function hoursFor(type, list, days){
+  if (!PL || !PL.length) return null;
+  const from = Date.now() - days * 864e5, out = {};
+  if (type === 'album'){
+    const tr = st.top[st.range]?.tracks || [];
+    const byId = new Map(), byName = new Map();
+    tr.forEach(t => { if (!t.albumId) return; byId.set(t.id, 'album:' + t.albumId); byName.set(norm(t.name) + '|' + norm(t.artists?.[0]?.name), 'album:' + t.albumId); });
+    for (const p of PL){ if (p[0] < from) continue;
+      const k = (p[4] && byId.get(p[4])) || byName.get(norm(p[2]) + '|' + norm(String(p[3]).split(', ')[0]));
+      if (k) out[k] = (out[k] || 0) + p[1]; }
+    return out;
+  }
+  const want = new Map();
+  list.forEach(it => want.set(type === 'artist' ? norm(it.name) : norm(it.name) + '|' + norm(it.artists?.[0]?.name), it.k));
+  const ids = new Map(); if (type === 'track') list.forEach(it => ids.set(it.id, it.k));
+  for (const p of PL){ if (p[0] < from) continue;
+    if (type === 'artist'){
+      for (const a of String(p[3]).split(', ')){ const k = want.get(norm(a)); if (k){ out[k] = (out[k] || 0) + p[1]; break; } }
+    } else {
+      const k = (p[4] && ids.get(p[4])) || want.get(norm(p[2]) + '|' + norm(String(p[3]).split(', ')[0]));
+      if (k) out[k] = (out[k] || 0) + p[1];
+    }
+  }
+  return out;
+}
+function topRow(it, pos, ms, extra){
+  seen[it.k] = it;
+  const h = ms == null ? '' : ms < 60000 ? '—' : fmtDur(ms);
+  return `<li class="row"><span class="pos">${pos}</span>${art(it)}
+    <div><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.sub)}</div>${extra ? `<div class="sub">${esc(extra)}</div>` : ''}</div>
+    <span class="hrs">${h}${h && h !== '—' ? '<small>listened</small>' : ''}</span></li>`;
+}
 function viewTop(){
   const d = st.top[st.range], type = st.topType;
   let body;
@@ -741,15 +785,22 @@ function viewTop(){
   else if (!d) body = `<p class="muted">Loading your top ${NOUN[type]}s\u2026</p>`;
   else {
     const list = d[type + 's'];
-    body = list.length ? `<ol class="list">${list.map((it, i) => row(it, i + 1, it.extra)).join('')}</ol>`
+    if (!st.plReady) loadPlays().then(render);
+    const days = {short_term:28, medium_term:182, long_term:365}[st.range];
+    const hrs = st.plReady ? hoursFor(type, list, days) : null;
+    const first = PL && PL.length ? PL[0][0] : null;
+    let note = '';
+    if (st.plReady && !first) note = '<p class="note">Hours show up once Rotation has counted some plays. Import your Spotify history in Stats to fill them in.</p>';
+    else if (first && first > Date.now() - days * 864e5) note = `<p class="note">Hours are counted since ${fmtDay(first)}, so they may be lower than your real total.</p>`;
+    body = list.length ? note + `<ol class="list">${list.map((it, i) => topRow(it, i + 1, hrs ? (hrs[it.k] || 0) : null, it.extra)).join('')}</ol>`
       : `<p class="muted">Spotify doesn\u2019t have enough listening for this period yet. Try a longer range.</p>`;
   }
   return `<section class="wrap">
     <h1 class="page-title">Your top</h1>
-    <p class="lede">What you play most. Tap + on anything to rank it.</p>
+    <p class="lede">What you play most, and how long you\u2019ve listened.</p>
     ${seg('topType', [['artist','Artists'],['track','Songs'],['album','Albums']])}
     ${seg('range', [['short_term','4 weeks'],['medium_term','6 months'],['long_term','1 year']], 'small')}
-    ${type === 'album' ? '<p class="note">Spotify doesn\u2019t report top albums, so these are built from your top 50 songs.</p>' : ''}
+    ${type === 'album' ? '<p class="note">Spotify doesn\u2019t report top albums, so these are built from your top 50 songs, and hours count only those songs.</p>' : ''}
     ${body}</section>`;
 }
 function viewRank(){
@@ -758,16 +809,15 @@ function viewRank(){
   const results = sr ? (sr.err ? `<p class="err">${esc(sr.err)}</p>` : sr.items.length ? `<ul class="list results">${sr.items.map(it => row(it)).join('')}</ul>` : `<p class="muted">No matches.</p>`) : '';
   const tiers = TIERS.map(t => {
     const its = arr.filter(r => r.t === t).map(r => meta[r.k]).filter(Boolean);
-    return `<div class="tier"><div class="lab t-${t}">${t}</div><div class="cells">${its.length
+    return `<div class="tier"><div class="lab t-${t}" data-act="addto" data-t="${t}" role="button" aria-label="Add to tier ${t}">${t}</div><div class="cells" data-act="addto" data-t="${t}">${its.length
       ? its.map(it => { seen[it.k] = it; return `<button class="cell" data-act="open" data-k="${esc(it.k)}" aria-label="${esc(it.name)}, tier ${t}">${art(it)}<span>${esc(it.name)}</span></button>`; }).join('')
-      : '<span class="empty-cell">Nothing here yet</span>'}</div></div>`;
+      : '<span class="empty-cell">Tap to add</span>'}</div></div>`;
   }).join('');
   return `<section class="wrap">
     <h1 class="page-title">Rankings</h1>
-    <p class="lede">S is your all-time best, D is your least favorite. Tap anything to move it.</p>
+    <p class="lede">S is your all-time best, D is your least favorite. Tap a letter or an empty spot to add, or tap anything to move it.</p>
     ${seg('rankType', [['artist','Artists'],['album','Albums'],['track','Songs']])}
-    <form id="sform" class="search"><input id="q" type="search" value="${esc(st.q)}" placeholder="Find ${type === 'track' ? 'a' : 'an'} ${NOUN[type]} to rank" aria-label="Search Spotify"><button class="btn">Search</button></form>
-    ${results}${tiers}</section>`;
+    ${tiers}</section>`;
 }
 function viewDisc(){
   const r = st.result, img = r && r.item.img;
@@ -867,7 +917,71 @@ function viewUpd(){
     <p class="lede">Every new song, EP and album from the past 7 days by artists you play or would probably like.</p>
     ${body}</section>`;
 }
+function localMatches(type, q){
+  const pool = new Map();
+  for (const r of ['short_term','medium_term','long_term']){ const d = st.top[r]; if (d) d[type + 's'].forEach(it => pool.set(it.k, it)); }
+  Object.values(meta).forEach(it => { if (it && it.type === type && !pool.has(it.k)) pool.set(it.k, it); });
+  const n = norm(q), all = [...pool.values()];
+  if (!n) return all.filter(it => !tierOf(it.k)).slice(0, 8);
+  return all.filter(it => norm(it.name).includes(n) || norm(it.sub).includes(n))
+    .sort((a, b) => (norm(b.name).startsWith(n) ? 1 : 0) - (norm(a.name).startsWith(n) ? 1 : 0)).slice(0, 5);
+}
+function pickRow(it){
+  seen[it.k] = it; const t = tierOf(it.k);
+  return `<button class="pick" data-act="add-pick" data-k="${esc(it.k)}">${art(it)}<div><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.sub)}</div></div>
+    ${t ? `<span class="tierbtn" data-t="${t}" style="display:grid;place-items:center">${t}</span>` : '<span class="go">Add</span>'}</button>`;
+}
+let addSeq = 0, addTimer;
+function renderAddResults(){
+  const box = $('#addres'); if (!box || !st.add) return;
+  const {type, q, remote, busy, err} = st.add;
+  const loc = localMatches(type, q), have = new Set(loc.map(x => x.k));
+  const rem = (remote || []).filter(x => !have.has(x.k));
+  let h = '';
+  if (loc.length) h += `<div class="grp">${q ? 'From your listening' : 'Your top ' + NOUN[type] + 's not ranked yet'}</div>` + loc.map(pickRow).join('');
+  if (q){
+    if (rem.length) h += `<div class="grp">On Spotify</div>` + rem.map(pickRow).join('');
+    else if (busy) h += `<p class="muted">Searching…</p>`;
+    else if (err) h += `<p class="err">${esc(err)}</p>`;
+    else if (!loc.length) h += `<p class="muted">No matches. Try fewer words.</p>`;
+  } else if (!loc.length) h = `<p class="muted">Start typing to search.</p>`;
+  box.innerHTML = h;
+}
+function addSearch(){
+  clearTimeout(addTimer);
+  const a = st.add; if (!a) return;
+  a.remote = []; a.err = null; a.busy = !!a.q.trim();
+  renderAddResults();
+  if (!a.q.trim()) return;
+  const seq = ++addSeq;
+  addTimer = setTimeout(async () => {
+    try{
+      const j = await capi(`/search?type=${a.type}&limit=8&q=${encodeURIComponent(a.q.trim())}`, 24);
+      if (seq !== addSeq || st.add !== a) return;
+      const f = {artist:fromArtist, album:fromAlbum, track:fromTrack}[a.type];
+      a.remote = (j[a.type + 's']?.items || []).filter(Boolean).map(f);
+    }catch(e){ if (seq === addSeq) a.err = e.message; }
+    if (seq === addSeq && st.add === a){ a.busy = false; renderAddResults(); }
+  }, 300);
+}
+function openAdd(t){
+  st.sheet = null; st.add = {tier:t, type:st.rankType, q:'', remote:[]};
+  renderSheet();
+  setTimeout(() => $('#addq')?.focus(), 50);
+  for (const r of ['medium_term','short_term','long_term']) if (!st.top[r]) loadTop(r).then(renderAddResults).catch(() => {});
+}
 function renderSheet(){
+  if (st.add){
+    const el = $('#sheet'), a = st.add; el.hidden = false;
+    el.innerHTML = `<div class="scrim" data-act="add-close"></div>
+    <div class="panel" role="dialog" aria-modal="true" aria-label="Add to tier ${a.tier}">
+      <div class="addhead"><div class="lab t-${a.tier}">${a.tier}</div><div><div class="name">Add to ${a.tier}</div><div class="sub">Search for ${a.type === 'track' ? 'a song' : a.type === 'album' ? 'an album' : 'an artist'}</div></div></div>
+      <input id="addq" class="addq" type="search" value="${esc(a.q)}" placeholder="Type a name…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Search">
+      <div id="addres"></div>
+      <div class="sh-row" style="margin-top:14px"><button class="btn" data-act="add-close">Done</button></div>
+    </div>`;
+    renderAddResults(); return;
+  }
   const el = $('#sheet');
   const it = st.sheet && itemOf(st.sheet);
   if (!it){ el.hidden = true; el.innerHTML = ''; return; }
@@ -901,7 +1015,15 @@ document.addEventListener('click', e => {
   const a = b.dataset.act;
   if (a === 'tab'){ st.tab = b.dataset.tab; LS.set('tab', st.tab); st.sheet = null; render(); window.scrollTo(0, 0); }
   else if (a === 'set'){ st[b.dataset.key] = b.dataset.val; if (b.dataset.key === 'range') st.topErr = null; render(); }
-  else if (a === 'open'){ st.sheet = b.dataset.k; renderSheet(); }
+  else if (a === 'open'){ st.add = null; st.sheet = b.dataset.k; renderSheet(); }
+  else if (a === 'addto') openAdd(b.dataset.t);
+  else if (a === 'add-close'){ st.add = null; render(); }
+  else if (a === 'add-pick'){
+    const it = itemOf(b.dataset.k), t = st.add?.tier; if (!it || !t) return;
+    setTier(it, t); toast(`${it.name} added to ${t}`);
+    st.add.q = ''; st.add.remote = []; const inp = $('#addq'); if (inp){ inp.value = ''; inp.focus(); }
+    renderAddResults(); render();
+  }
   else if (a === 'close'){ st.sheet = null; renderSheet(); }
   else if (a === 'pick'){ const t = b.dataset.t; setTier(itemOf(st.sheet), t); st.sheet = null; render(); toast('Ranked ' + t); }
   else if (a === 'unrank'){ setTier(itemOf(st.sheet), null); st.sheet = null; render(); toast('Ranking removed'); }
@@ -935,6 +1057,9 @@ document.addEventListener('click', e => {
   else if (a === 'retry-top'){ st.topErr = null; render(); }
   else if (a === 'refresh-upd'){ st.updErr = null; loadUpdates(true); }
 });
+document.addEventListener('input', e => {
+  if (e.target.id === 'addq' && st.add){ st.add.q = e.target.value; addSearch(); }
+});
 document.addEventListener('submit', async e => {
   if (e.target.id !== 'sform') return;
   e.preventDefault();
@@ -956,7 +1081,7 @@ document.addEventListener('change', async e => {
   }catch(err){ st.importMsg = {text:err.message, err:true}; }
   render();
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && st.sheet){ st.sheet = null; renderSheet(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && (st.sheet || st.add)){ st.sheet = null; st.add = null; render(); } });
 
 (async () => {
   try{ await handleCallback(); }catch(e){ st.authErr = e.message; }
