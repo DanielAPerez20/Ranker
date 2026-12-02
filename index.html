@@ -172,7 +172,7 @@ const CONFIG = {
   supabaseKey: 'sb_publishable_PMDh1su9c9k-r15W7iBp0A_1iChdx1V'
 };
 const getCid = () => CONFIG.spotifyClientId || LS.get('cid');
-const CLOUD = !!(CONFIG.supabaseUrl && CONFIG.supabaseKey && window.supabase);
+const CLOUD = !!(CONFIG.supabaseUrl && CONFIG.supabaseKey && CONFIG.spotifyClientId && window.supabase);
 const sb = CLOUD ? window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey,
   {auth:{flowType:'implicit', persistSession:true, autoRefreshToken:true, detectSessionInUrl:true}}) : null;
 let user = null;
