@@ -198,12 +198,14 @@ nav button[aria-current=page]{color:var(--accent)}
 .vlink{cursor:pointer;display:inline-flex;align-items:center;font:inherit;font-size:12px;font-weight:600}
 .cov{display:flex;height:12px;border-radius:999px;overflow:hidden;background:var(--line)}
 .cov span{display:block;height:100%}
+#syncbtn{margin-right:12px}
+#syncbtn.bad{color:var(--err)}
 </style>
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v24</small></span>
-  <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v25</small></span>
+  <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button></span>
 </header>
 <main id="app"></main>
 <nav id="nav" hidden>
@@ -572,18 +574,40 @@ const fmtDay = t => new Date(t).toLocaleDateString(undefined, {month:'short', da
 /* ---------- your account: saved in Supabase ---------- */
 let syncT;
 function markDirty(){ LS.set('dirty', true); if (!CLOUD || !user) return; clearTimeout(syncT); syncT = setTimeout(cloudPush, 1500); }
+// Save status, shown next to Sign out so a failed save never goes unnoticed.
+const SYNC = {state:'idle', msg:'', at:0};
+function friendlySyncError(m){
+  m = String(m || '');
+  if (/user_data|schema cache|does not exist|relation/i.test(m)) return 'Your account\u2019s tables aren\u2019t set up in Supabase yet. Run supabase-setup.sql in Supabase \u2192 SQL Editor, then tap Sync now.';
+  if (/row-level security|permission|42501|401|JWT/i.test(m)) return 'Supabase refused the save. Sign out and back in, then tap Sync now.';
+  if (/fetch|network|Failed/i.test(m)) return 'Couldn\u2019t reach Supabase. Check your connection, then tap Sync now.';
+  return m;
+}
+function setSync(state, msg){
+  SYNC.state = state; SYNC.msg = msg || ''; if (state === 'saved') SYNC.at = Date.now();
+  const el = $('#syncbtn'); if (!el) return;
+  el.hidden = !CLOUD || !user || state === 'idle';
+  el.textContent = state === 'saving' ? 'Saving\u2026' : state === 'error' ? '\u26a0 Not saved' : state === 'saved' ? '\u2713 Saved' : '';
+  el.classList.toggle('bad', state === 'error');
+}
 async function cloudPush(){
   if (!CLOUD || !user) return;
   const keep = new Set([...ranks.artist, ...ranks.album, ...ranks.track].map(r => r.k));
   const m = {}; keep.forEach(k => { if (meta[k]) m[k] = meta[k]; });
-  const {error} = await sb.from('user_data').upsert({user_id:user.id, ranks, meta:m, lists, updated_at:new Date().toISOString()});
-  if (error){ console.warn('save failed', error.message); return; }
-  LS.set('dirty', false); LS.set('synced_' + user.id, true);
+  setSync('saving');
+  let error;
+  try{ ({error} = await sb.from('user_data').upsert({user_id:user.id, ranks, meta:m, lists, updated_at:new Date().toISOString()})); }
+  catch(e){ error = e; }
+  if (error){ console.warn('save failed', error.message); setSync('error', friendlySyncError(error.message)); return false; }
+  LS.set('dirty', false); LS.set('synced_' + user.id, true); LS.set('pulledAt', Date.now()); setSync('saved');
+  return true;
 }
 async function cloudPull(){
   if (!CLOUD || !user) return;
-  const {data, error} = await sb.from('user_data').select('ranks,meta,lists').eq('user_id', user.id).maybeSingle();
-  if (error){ console.warn('load failed', error.message); return; }
+  let data, error;
+  try{ ({data, error} = await sb.from('user_data').select('ranks,meta,lists').eq('user_id', user.id).maybeSingle()); }catch(e){ error = e; }
+  if (error){ console.warn('load failed', error.message); setSync('error', friendlySyncError(error.message)); return; }
+  LS.set('pulledAt', Date.now());
   const firstHere = !LS.get('synced_' + user.id), dirty = LS.get('dirty', false);
   if (data && !firstHere && !dirty){
     ranks = data.ranks || {artist:[], album:[], track:[]}; meta = {...meta, ...(data.meta || {})}; lists = data.lists || {heard:[], nope:[]};
@@ -597,7 +621,7 @@ async function cloudPull(){
     lists = {heard:[...new Set([...(data.lists?.heard || []), ...lists.heard])], nope:[...new Set([...(data.lists?.nope || []), ...lists.nope])], vibes:mergeVibes(data.lists?.vibes, lists.vibes), soundEdits:{...(data.lists?.soundEdits || {}), ...(lists.soundEdits || {})}, taste:((data.lists?.taste?.at || 0) >= (lists.taste?.at || 0) ? data.lists?.taste : lists.taste) || null};
   }
   LS.set('ranks', ranks); LS.set('meta', meta); LS.set('lists', lists);
-  if (!data || firstHere || dirty) await cloudPush(); else LS.set('synced_' + user.id, true);
+  if (!data || firstHere || dirty) await cloudPush(); else { LS.set('synced_' + user.id, true); setSync('saved'); }
   render();
   pullPlays();
 }
@@ -1772,6 +1796,10 @@ function openAdd(t){
 }
 function renderSheet(){
   if (st.vedit || st.vpick || st.snd){ const el = $('#sheet'); el.hidden = false; el.innerHTML = st.vedit ? vibeEditSheet() : st.snd ? soundSheet() : vibePickSheet(); if (!el.innerHTML){ el.hidden = true; } return; }
+  if (st.syncSheet){ const el = $('#sheet'); el.hidden = false; el.innerHTML = `<div class="scrim" data-act="close"></div><div class="panel" role="dialog" aria-modal="true" aria-label="Saving">
+      <h2 style="font-size:24px;margin-bottom:8px">Not saved to your account</h2><p class="err" style="margin:0 0 12px">${esc(SYNC.msg)}</p>
+      <p class="note">Your changes are safe on this device and will upload once saving works.</p>
+      <div class="sh-row"><button class="btn primary" data-act="sync-now">Sync now</button><button class="btn" data-act="close">Close</button></div></div>`; return; }
   if (st.info){ const el = $('#sheet'); el.innerHTML = infoSheet(); el.hidden = !el.innerHTML; return; }
   if (st.add){
     const el = $('#sheet'), a = st.add; el.hidden = false;
@@ -2114,6 +2142,7 @@ function viewLibrary(){
 function render(){
   const connected = (CLOUD ? !!user : !!getCid()) && !!LS.get('tok');
   $('#nav').hidden = !connected; $('#signout').hidden = !connected;
+  const sbtn = $('#syncbtn'); if (sbtn) sbtn.hidden = !connected || !CLOUD || SYNC.state === 'idle';
   if (!connected){ $('#app').innerHTML = viewSetup(); renderSheet(); return; }
   document.querySelectorAll('#nav button').forEach(b => b.dataset.tab === st.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   $('#app').innerHTML = ({library:viewLibrary, top:viewTop, rank:viewRank, vibes:viewVibes, discover:viewDisc, updates:viewUpd, stats:viewStats}[st.tab] || viewTop)();
@@ -2145,8 +2174,13 @@ document.addEventListener('click', e => {
     renderAddResults(); render();
   }
   else if (a === 'close' && st.info && (st.snd || st.vpick)){ st.snd = null; st.vpick = null; st.sndEdit = false; renderSheet(); }
-  else if (a === 'close'){ st.sheet = null; st.vedit = null; st.vpick = null; st.snd = null; st.info = null; st.infoRank = false; renderSheet(); }
+  else if (a === 'close'){ st.syncSheet = false; st.sheet = null; st.vedit = null; st.vpick = null; st.snd = null; st.info = null; st.infoRank = false; renderSheet(); }
   else if (a === 'info'){ st.add = null; st.sheet = null; st.vpick = null; st.snd = null; st.info = b.dataset.k; st.infoRank = !!b.dataset.rank; infoBusy = ''; renderSheet(); }
+  else if (a === 'sync-info'){
+    if (SYNC.state === 'error'){ st.syncSheet = true; renderSheet(); }
+    else toast(SYNC.at ? 'Saved to your account ' + ago(new Date(SYNC.at).toISOString()) : 'Saved to your account');
+  }
+  else if (a === 'sync-now'){ b.disabled = true; b.textContent = 'Syncing\u2026'; (async () => { const ok = await cloudPush(); if (ok) await cloudPull(); st.syncSheet = SYNC.state === 'error'; renderSheet(); toast(ok ? 'Synced' : 'Still not saved'); })(); }
   else if (a === 'lib-more'){ st.libShow += 100; render(); }
   else if (a === 'lgenre'){ const g = b.dataset.g; st.libGenres = st.libGenres.includes(g) ? st.libGenres.filter(x => x !== g) : [...st.libGenres, g]; LS.set('libGenres', st.libGenres); st.libShow = 100; render(); }
   else if (a === 'lgenre-clear'){ st.libGenres = []; LS.set('libGenres', []); render(); }
@@ -2276,6 +2310,9 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && (st.sheet || st.add || st.vedit || st.vpick || st.snd || st.info)){ if (st.info && (st.snd || st.vpick)){ st.snd = null; st.vpick = null; } else { st.sheet = null; st.add = null; st.vedit = null; st.vpick = null; st.snd = null; st.info = null; } render(); } });
 
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && CLOUD && user && Date.now() - LS.get('pulledAt', 0) > 30e3) cloudPull();
+});
 (async () => {
   try{ await handleCallback(); }catch(e){ st.authErr = e.message; }
   if (CLOUD){
