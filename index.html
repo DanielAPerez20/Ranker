@@ -205,7 +205,7 @@ nav button[aria-current=page]{color:var(--accent)}
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v29</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v30</small></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button></span>
 </header>
 <main id="app"></main>
@@ -580,14 +580,15 @@ const SYNC = {state:'idle', msg:'', at:0};
 const within = (p, ms = 20000) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 function friendlySyncError(m){
   m = String(m || '');
-  if (/user_data|schema cache|does not exist|relation/i.test(m)) return 'Your account\u2019s tables aren\u2019t set up in Supabase yet. Run supabase-setup.sql in Supabase \u2192 SQL Editor, then tap Sync now.';
+  if (/permission denied|42501|not authorized|insufficient privilege/i.test(m)) return 'Supabase has the tables but isn\u2019t letting the app use them. Run the grant lines in Supabase \u2192 SQL Editor (Claude has them), then tap Sync now.';
+  if (/schema cache|does not exist|could not find the table/i.test(m)) return 'Your account\u2019s tables aren\u2019t set up in Supabase yet. Run supabase-setup.sql in Supabase \u2192 SQL Editor, then tap Sync now.';
   if (/row-level security|permission|42501|401|JWT/i.test(m)) return 'Supabase refused the save. Sign out and back in, then tap Sync now.';
   if (/timeout/i.test(m)) return 'Supabase didn\u2019t answer. Close any other tabs with Rotation open, refresh this page, then tap Sync now.';
   if (/fetch|network|Failed/i.test(m)) return 'Couldn\u2019t reach Supabase. Check your connection, then tap Sync now.';
   return m;
 }
-function setSync(state, msg){
-  SYNC.state = state; SYNC.msg = msg || ''; if (state === 'saved') SYNC.at = Date.now();
+function setSync(state, msg, raw){
+  SYNC.state = state; SYNC.msg = msg || ''; SYNC.raw = raw || ''; if (state === 'saved') SYNC.at = Date.now();
   const el = $('#syncbtn'); if (!el) return;
   el.hidden = !CLOUD || !user || state === 'idle';
   el.textContent = state === 'saving' ? 'Saving\u2026' : state === 'error' ? '\u26a0 Not saved' : state === 'saved' ? '\u2713 Saved' : '';
@@ -601,7 +602,7 @@ async function cloudPush(){
   let error;
   try{ ({error} = await within(sb.from('user_data').upsert({user_id:user.id, ranks, meta:m, lists, updated_at:new Date().toISOString()}))); }
   catch(e){ error = e; }
-  if (error){ console.warn('save failed', error.message); setSync('error', friendlySyncError(error.message)); return false; }
+  if (error){ console.warn('save failed', error); setSync('error', friendlySyncError(error.message), [error.code, error.message, error.hint].filter(Boolean).join(' \u00b7 ')); return false; }
   LS.set('dirty', false); LS.set('synced_' + user.id, true); LS.set('pulledAt', Date.now()); setSync('saved');
   return true;
 }
@@ -609,7 +610,7 @@ async function cloudPull(){
   if (!CLOUD || !user) return;
   let data, error;
   try{ ({data, error} = await within(sb.from('user_data').select('ranks,meta,lists').eq('user_id', user.id).maybeSingle())); }catch(e){ error = e; }
-  if (error){ console.warn('load failed', error.message); setSync('error', friendlySyncError(error.message)); return; }
+  if (error){ console.warn('load failed', error); setSync('error', friendlySyncError(error.message), [error.code, error.message, error.hint].filter(Boolean).join(' \u00b7 ')); return; }
   LS.set('pulledAt', Date.now());
   const firstHere = !LS.get('synced_' + user.id), dirty = LS.get('dirty', false);
   if (data && !firstHere && !dirty){
@@ -1820,6 +1821,7 @@ function drawSheet(){
   if (st.vedit || st.vpick || st.snd){ const el = SBUF; el.hidden = false; el.innerHTML = st.vedit ? vibeEditSheet() : st.snd ? soundSheet() : vibePickSheet(); if (!el.innerHTML){ el.hidden = true; } return; }
   if (st.syncSheet){ const el = SBUF; el.hidden = false; el.innerHTML = `<div class="scrim" data-act="close"></div><div class="panel" role="dialog" aria-modal="true" aria-label="Saving">
       <h2 style="font-size:24px;margin-bottom:8px">Not saved to your account</h2><p class="err" style="margin:0 0 12px">${esc(SYNC.msg)}</p>
+      ${SYNC.raw ? `<p class="note" style="margin:0 0 10px">Supabase said: <code>${esc(SYNC.raw)}</code></p>` : ''}
       <p class="note">Your changes are safe on this device and will upload once saving works.</p>
       <div class="sh-row"><button class="btn primary" data-act="sync-now">Sync now</button><button class="btn" data-act="close">Close</button></div></div>`; return; }
   if (st.info){ const el = SBUF; el.innerHTML = infoSheet(); el.hidden = !el.innerHTML; return; }

@@ -36,3 +36,8 @@ create policy "own data" on user_data for all to authenticated
 drop policy if exists "own plays" on plays;
 create policy "own plays" on plays for all to authenticated
   using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+-- Let signed-in people use the tables (some newer projects don't do this automatically)
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on table user_data, plays to authenticated;
+notify pgrst, 'reload schema';
