@@ -204,7 +204,7 @@ nav button[aria-current=page]{color:var(--accent)}
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v26</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v27</small></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button></span>
 </header>
 <main id="app"></main>
@@ -573,7 +573,7 @@ const fmtDay = t => new Date(t).toLocaleDateString(undefined, {month:'short', da
 
 /* ---------- your account: saved in Supabase ---------- */
 let syncT;
-function markDirty(){ LS.set('dirty', true); if (!CLOUD || !user) return; clearTimeout(syncT); syncT = setTimeout(cloudPush, 1500); }
+function markDirty(){ LS.set('dirty', true); if (!CLOUD || !user) return; setSync('saving'); clearTimeout(syncT); syncT = setTimeout(cloudPush, 600); }
 // Save status, shown next to Sign out so a failed save never goes unnoticed.
 const SYNC = {state:'idle', msg:'', at:0};
 const within = (p, ms = 20000) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
@@ -2314,8 +2314,14 @@ document.addEventListener('change', async e => {
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && (st.sheet || st.add || st.vedit || st.vpick || st.snd || st.info)){ if (st.info && (st.snd || st.vpick)){ st.snd = null; st.vpick = null; } else { st.sheet = null; st.add = null; st.vedit = null; st.vpick = null; st.snd = null; st.info = null; } render(); } });
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && CLOUD && user && Date.now() - LS.get('pulledAt', 0) > 30e3) cloudPull();
+  if (!CLOUD || !user) return;
+  // Leaving the app: save anything still waiting. Coming back: get changes from your other devices.
+  if (document.visibilityState === 'hidden' && LS.get('dirty', false)){ clearTimeout(syncT); cloudPush(); }
+  if (document.visibilityState === 'visible'){ if (LS.get('dirty', false)) cloudPush(); else if (Date.now() - LS.get('pulledAt', 0) > 30e3) cloudPull(); }
 });
+window.addEventListener('pagehide', () => { if (CLOUD && user && LS.get('dirty', false)) cloudPush(); });
+// If a save failed, keep retrying quietly every 30 seconds until it works.
+setInterval(() => { if (CLOUD && user && LS.get('dirty', false) && SYNC.state !== 'saving') cloudPush(); }, 30000);
 (async () => {
   try{ await handleCallback(); }catch(e){ st.authErr = e.message; }
   if (CLOUD){
