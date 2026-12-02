@@ -204,11 +204,13 @@ nav button[aria-current=page]{color:var(--accent)}
 .desc{font-size:15px;line-height:1.5;margin:12px 0 0;padding:12px 14px;border-radius:12px;background:var(--bg);border:1px solid var(--line)}
 .band{color:var(--ink);font-weight:600}
 .help{font-size:13px;color:var(--muted);margin:6px 0 0;line-height:1.45}
+.vsound{margin:14px 0 0;padding:12px 14px;border-radius:14px;background:var(--surface);border:1px solid var(--line)}
+.vsound .vchip{vertical-align:2px;margin-left:4px}
 </style>
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v31</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v32</small></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button></span>
 </header>
 <main id="app"></main>
@@ -268,7 +270,7 @@ const TW = {S:5, A:4, B:3, C:2, D:0};
 const NOUN = {artist:'artist', album:'album', track:'song'};
 const st = { tab: LS.get('tab','top'), topType:'artist', range:'medium_term', rankType:'artist', disc:['track','album','artist'].includes(LS.get('disc')) ? LS.get('disc') : 'track', genres:LS.get('genres', []), moreGenres:false, days:'7',
   top:{}, topBusy:false, topErr:null, busy:false, err:null, result:null, upd:LS.get('upd2',null), updBusy:false, updErr:null,
-  sheet:null, search:null, q:'', vibeOpen:LS.get('vibeOpen', null), vtab:'songs', vsug:{}, snd:null, sndEdit:false, info:null, infoRank:false, libType:'track', libQ:'', libGenres:LS.get('libGenres', []), moreLibGenres:false, libShow:100, librec:{}, vedit:null, vpick:null, vmsg:null, vsaving:false, rankGenres:LS.get('rankGenres', []), moreRankGenres:false, newKind:'song', newDays:'7', statRange:'7', sortBy:LS.get('sortBy','hours'), statSort:LS.get('statSort','hours'), plReady:false, polling:false, importMsg:null, resolving:false };
+  sheet:null, search:null, q:'', vibeOpen:LS.get('vibeOpen', null), vtab:'songs', vsug:{}, snd:null, sndEdit:false, info:null, infoRank:false, vsnd:null, vlearn:{}, libType:'track', libQ:'', libGenres:LS.get('libGenres', []), moreLibGenres:false, libShow:100, librec:{}, vedit:null, vpick:null, vmsg:null, vsaving:false, rankGenres:LS.get('rankGenres', []), moreRankGenres:false, newKind:'song', newDays:'7', statRange:'7', sortBy:LS.get('sortBy','hours'), statSort:LS.get('statSort','hours'), plReady:false, polling:false, importMsg:null, resolving:false };
 let meta = LS.get('meta', {});
 let ranks = LS.get('ranks', {artist:[], album:[], track:[]});
 let lists = LS.get('lists', {heard:[], nope:[]});
@@ -1058,6 +1060,7 @@ async function analyzeAudio(buf){
   return {energy:+energy.toFixed(3), danceability:+danceability.toFixed(3), acousticness:+acousticness.toFixed(3), valence:+valence.toFixed(3), tempo:Math.round(bestBpm), speechiness:null};
 }
 let DZTRIED = null, SNDSTAT = null;
+const SESSION_TRIED = new Set();  // lookups that failed this visit, so the app doesn't keep retrying them
 async function sndStat(){ if (!SNDSTAT){ try{ SNDSTAT = (await IDB.get('sndstat')) || {}; }catch{ SNDSTAT = {}; } } return SNDSTAT; }
 async function getPreview(url){
   let buf;
@@ -1069,8 +1072,9 @@ async function fillMissingSound(items, max = 12){
   if (!CLOUD) return;
   const F = await featCache(), S = await sndStat();
   if (!DZTRIED){ try{ DZTRIED = new Set((await IDB.get('dztried')) || []); }catch{ DZTRIED = new Set(); } }
-  const need = items.filter(s => s?.id && F[s.id] === null && !soundEdits()[s.id] && !DZTRIED.has(s.id)).slice(0, max);
+  const need = items.filter(s => s?.id && F[s.id] === null && !soundEdits()[s.id] && !DZTRIED.has(s.id) && !SESSION_TRIED.has(s.id)).slice(0, max);
   if (!need.length) return;
+  need.forEach(s => SESSION_TRIED.add(s.id));
   const ask = async (src, chunk) => {
     const {data, error} = await sb.functions.invoke('vibe-data', {body:{src, items:chunk.map(s => ({artist:firstArtist(s), track:s.name}))}});
     if (error || data?.error) throw new Error(error?.message || data.error);
@@ -1101,7 +1105,7 @@ async function fillMissingSound(items, max = 12){
 async function retrySound(it){
   const F = await featCache(), S = await sndStat();
   if (!DZTRIED){ try{ DZTRIED = new Set((await IDB.get('dztried')) || []); }catch{ DZTRIED = new Set(); } }
-  DZTRIED.delete(it.id); delete S[it.id]; st.vibeDataMissing = false;
+  DZTRIED.delete(it.id); SESSION_TRIED.delete(it.id); delete S[it.id]; st.vibeDataMissing = false;
   if (F[it.id] === undefined) await fetchFeatures([it.id]);
   if (F[it.id] && F[it.id].src) F[it.id] = null;
   await fillMissingSound([it], 1);
@@ -1138,7 +1142,13 @@ async function vibeProfile(v, NG){
   songs.forEach(s => (T[songKey(s)] || []).forEach(t => tags.set(t, (tags.get(t) || 0) + 1)));
   const nopeArtists = new Set();
   (v.nope || []).forEach(k => { const s = v.nopeItems?.[k]; if (s) nopeArtists.add(norm(firstArtist(s))); });
-  return {n, artists, genres, tags, mean, sd, nFeat:fv.length, nopeArtists};
+  const learned = {}; FEATS.forEach(f => { if (mean[f] != null) learned[f] = f === 'tempo' ? Math.round(mean[f] * 200) : +mean[f].toFixed(3); });
+  st.vlearn[v.id] = {mean:learned, n:fv.length};
+  let nFeat = fv.length;
+  const tg = v.target;
+  if (tg) FEATS.forEach(f => { if (tg[f] != null){ mean[f] = fval(tg, f); sd[f] = Math.min(sd[f] || 0.12, 0.15); } });
+  if (tg && Object.values(tg).some(x => x != null)) nFeat = Math.max(nFeat, 2);
+  return {n, artists, genres, tags, mean, sd, nFeat, nopeArtists};
 }
 function vibeSummary(P){
   const w = P.nFeat >= 2 ? soundWords({...P.mean, tempo:P.mean.tempo != null ? P.mean.tempo * 200 : null}) : [];
@@ -1821,6 +1831,7 @@ function renderSheet(){
   if (fid){ const el = document.getElementById(fid); if (el){ if (fval != null && 'value' in el) el.value = fval; el.focus(); try{ if (fsel != null) el.setSelectionRange(fsel, fsel); }catch{} } }
 }
 function drawSheet(){
+  if (st.vsnd){ const el = SBUF; el.hidden = false; el.innerHTML = vibeSoundSheet(); return; }
   if (st.vedit || st.vpick || st.snd){ const el = SBUF; el.hidden = false; el.innerHTML = st.vedit ? vibeEditSheet() : st.snd ? soundSheet() : vibePickSheet(); if (!el.innerHTML){ el.hidden = true; } return; }
   if (st.syncSheet){ const el = SBUF; el.hidden = false; el.innerHTML = `<div class="scrim" data-act="close"></div><div class="panel" role="dialog" aria-modal="true" aria-label="Saving">
       <h2 style="font-size:24px;margin-bottom:8px">Not saved to your account</h2><p class="err" style="margin:0 0 12px">${esc(SYNC.msg)}</p>
@@ -1906,13 +1917,42 @@ function songSound(s){
   const w = soundWords(x);
   return (w.length ? w.join(' · ') : 'Middle of the road') + (x.edited ? ' · edited' : x.src === 'preview' || x.src === 'deezer' ? ' · estimated' : '');
 }
+function vibeSound(v){
+  const L = st.vlearn[v.id]?.mean || {}, T = v.target || {};
+  const eff = {}; FEATS.forEach(f => { eff[f] = T[f] != null ? T[f] : L[f] != null ? L[f] : null; });
+  return {eff, learned:L, hasLearned:Object.keys(L).length > 0, hasTarget:Object.values(T).some(x => x != null)};
+}
+function vibeSoundCard(v){
+  const S = vibeSound(v);
+  if (v.songs.length < 1) return '';
+  if (!S.hasLearned && !S.hasTarget) return `<div class="vsound"><b>Sound of this vibe</b><p class="note" style="margin:4px 0 8px">${st.vsug[v.id]?.busy ? 'Working it out from your songs…' : 'Not known yet: none of its songs have sound data online. Set it yourself and suggestions will follow it.'}</p>
+    <button class="btn small" data-act="vs-edit">Set the sound</button></div>`;
+  return `<div class="vsound"><b>Sound of this vibe</b>${S.hasTarget ? ' <span class="vchip">Set by you</span>' : ' <span class="vchip">Learned from its songs</span>'}
+    <p style="margin:6px 0 8px">${esc(soundSentence(S.eff))}</p>
+    <button class="btn small" data-act="vs-edit">Adjust</button></div>`;
+}
+function vibeSoundSheet(){
+  const v = vibeById(st.vsnd); if (!v) return '';
+  const S = vibeSound(v);
+  return `<div class="scrim" data-act="close"></div>
+  <div class="panel" role="dialog" aria-modal="true" aria-label="Sound of ${esc(v.name)}">
+    <h2 style="font-size:24px;margin-bottom:6px">Sound of ${esc(v.name)}</h2>
+    <p class="note" style="margin:0 0 6px">${S.hasLearned ? 'Starts from what Rotation learned from this vibe’s songs.' : 'None of this vibe’s songs have sound data online yet, so set what it should sound like.'} Suggestions will look for songs close to these.</p>
+    ${SLIDERS.map(([k, label, lo, hi, min, max, step]) => { const x = S.eff[k] != null ? S.eff[k] : (min + max) / 2; return `<div class="sl">
+      <div class="slh"><b>${label}</b><span id="slv-${k}">${S.eff[k] == null ? 'Not set \u00b7 move to set' : bandOf(k, x)} · ${k === 'tempo' ? Math.round(x) + ' BPM' : Math.round(x * 100)}</span></div>
+      <input type="range" id="sl-${k}" data-k="${k}" data-band="1" min="${min}" max="${max}" step="${step}" value="${x}" aria-label="${label}">
+      <div class="sle"><span>${lo}</span><span>${hi}</span></div></div>`; }).join('')}
+    <div class="sh-row"><button class="btn primary" data-act="vs-save">Save</button>${S.hasTarget ? `<button class="btn" data-act="vs-reset">${S.hasLearned ? 'Go back to learned' : 'Clear'}</button>` : ''}<button class="btn" data-act="close">Cancel</button></div>
+  </div>`;
+}
 function viewVibe(v){
   const par = v.parent && vibeById(v.parent);
   const S = st.vsug[v.id];
   const ids = v.songs.map(s => s.id).filter(Boolean);
-  if (ids.length && !vfeatBusy && (!FEAT || ids.some(id => !(id in FEAT)) || (CLOUD && DZTRIED && v.songs.some(s => s.id && FEAT[s.id] === null && !DZTRIED.has(s.id))))){
+  if (ids.length && !vfeatBusy && (!FEAT || ids.some(id => !(id in FEAT)) || (CLOUD && DZTRIED && v.songs.some(s => s.id && FEAT[s.id] === null && !DZTRIED.has(s.id) && !SESSION_TRIED.has(s.id))))){
     vfeatBusy = true; fetchFeatures(ids).then(() => fillMissingSound(v.songs, 20)).catch(() => {}).finally(() => { vfeatBusy = false; if (st.tab === 'vibes') render(); });
   }
+  if (v.songs.length && !st.vlearn[v.id] && !st.vlearnBusy && !st.vlearnDone?.[v.id]){ st.vlearnBusy = true; (st.vlearnDone ||= {})[v.id] = true; vibeProfile(v, nameGenreMap()).catch(() => {}).finally(() => { st.vlearnBusy = false; if (st.tab === 'vibes') render(); }); }
   const songs = v.songs.length ? `<ul class="list">${v.songs.map(s => { seen[s.k] = s; const snd = songSound(s); return `<li class="row nopos">${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener" aria-label="Play ${esc(s.name)}">${art(s)}</a>` : art(s)}
       <button class="songbtn" data-act="info" data-k="${esc(s.k)}" aria-label="More about ${esc(s.name)}"><div class="name">${esc(s.name)}</div><div class="sub">${esc(s.sub)}</div>${snd ? `<div class="why2">${esc(snd)}</div>` : ''}</button>
       <button class="xbtn" data-act="v-rm" data-k="${esc(s.k)}" aria-label="Remove ${esc(s.name)} from ${esc(v.name)}">×</button></li>`; }).join('')}</ul>
@@ -1938,6 +1978,7 @@ function viewVibe(v){
     <div class="vhead"><span class="vdot" style="background:${esc(v.color)};width:18px;height:18px"></span><h1 class="page-title" style="margin:0">${esc(v.name)}</h1></div>
     ${par ? `<p class="note" style="margin:4px 0 0">Inside ${esc(par.name)}</p>` : ''}
     ${vchips(v)}
+    ${vibeSoundCard(v)}
     <div class="actions" style="margin:16px 0 10px">
       <button class="btn primary" data-act="v-add-songs">Add songs</button>
       <button class="btn" data-act="v-spotify" ${st.vsaving ? 'disabled' : ''}>${st.vsaving ? 'Saving…' : v.spotifyId ? 'Update on Spotify' : 'Save to Spotify'}</button>
@@ -2236,7 +2277,7 @@ document.addEventListener('click', e => {
     renderAddResults(); render();
   }
   else if (a === 'close' && st.info && (st.snd || st.vpick)){ st.snd = null; st.vpick = null; st.sndEdit = false; renderSheet(); }
-  else if (a === 'close'){ st.syncSheet = false; st.sheet = null; st.vedit = null; st.vpick = null; st.snd = null; st.info = null; st.infoRank = false; renderSheet(); }
+  else if (a === 'close'){ st.vsnd = null; st.syncSheet = false; st.sheet = null; st.vedit = null; st.vpick = null; st.snd = null; st.info = null; st.infoRank = false; renderSheet(); }
   else if (a === 'info'){ st.add = null; st.sheet = null; st.vpick = null; st.snd = null; st.info = b.dataset.k; st.infoRank = !!b.dataset.rank; infoBusy = ''; renderSheet(); }
   else if (a === 'sync-info'){
     if (SYNC.state === 'error'){ st.syncSheet = true; renderSheet(); }
@@ -2255,6 +2296,13 @@ document.addEventListener('click', e => {
   else if (a === 'info-vibe'){ st.info = null; st.tab = 'vibes'; LS.set('tab', 'vibes'); st.vibeOpen = b.dataset.id; LS.set('vibeOpen', b.dataset.id); render(); window.scrollTo(0, 0); }
   else if (a === 'snd'){ st.snd = b.dataset.k; st.sndEdit = false; sndStat().then(renderSheet); renderSheet(); }
   else if (a === 'snd-retry'){ const it = itemOf(st.snd); if (it?.id){ b.disabled = true; b.textContent = 'Checking…'; retrySound(it).finally(() => { LIBC = null; renderSheet(); if (st.tab === 'vibes') render(); }); } }
+  else if (a === 'vs-edit'){ st.vsnd = st.vibeOpen; renderSheet(); }
+  else if (a === 'vs-save' || a === 'vs-reset'){
+    const v = vibeById(st.vsnd); if (!v) return;
+    if (a === 'vs-save'){ const S = vibeSound(v), t = {...(v.target || {})}; SLIDERS.forEach(([k]) => { const el = $('#sl-' + k), x = Number(el?.value); if (!isNaN(x) && (el.dataset.touched || S.eff[k] != null)) t[k] = x; }); v.target = t; }
+    else delete v.target;
+    LS.set('lists', lists); markDirty(); delete st.vsug[v.id]; st.vsnd = null; render(); toast(a === 'vs-save' ? 'Saved. Suggestions will follow this sound.' : 'Back to what it learned from its songs');
+  }
   else if (a === 'snd-help'){ st.sndHelp = !st.sndHelp; renderSheet(); }
   else if (a === 'snd-toggle'){ st.sndEdit = !st.sndEdit; renderSheet(); }
   else if (a === 'snd-save'){
@@ -2348,7 +2396,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'libq'){ st.libQ = e.target.value; st.libShow = 100; const pos = e.target.selectionStart; render(); const el = $('#libq'); if (el){ el.focus(); try{ el.setSelectionRange(pos, pos); }catch{} } return; }
-  if (e.target.id?.startsWith('sl-')){ const k = e.target.dataset.k, v = Number(e.target.value); const out = $('#slv-' + k); if (out) out.textContent = k === 'tempo' ? Math.round(v) + ' BPM' : Math.round(v * 100); return; }
+  if (e.target.id?.startsWith('sl-')){ e.target.dataset.touched = '1'; const k = e.target.dataset.k, v = Number(e.target.value); const out = $('#slv-' + k); if (out) out.textContent = (e.target.dataset.band ? bandOf(k, v) + ' \u00b7 ' : '') + (k === 'tempo' ? Math.round(v) + ' BPM' : Math.round(v * 100)); return; }
   if (e.target.id === 'addq' && st.add){ st.add.q = e.target.value; addSearch(); }
 });
 document.addEventListener('submit', async e => {
