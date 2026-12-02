@@ -200,7 +200,7 @@ nav button[aria-current=page]{color:var(--accent)}
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v21</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v23</small></span>
   <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button>
 </header>
 <main id="app"></main>
@@ -260,7 +260,7 @@ const TW = {S:5, A:4, B:3, C:2, D:0};
 const NOUN = {artist:'artist', album:'album', track:'song'};
 const st = { tab: LS.get('tab','top'), topType:'artist', range:'medium_term', rankType:'artist', disc:['track','album','artist'].includes(LS.get('disc')) ? LS.get('disc') : 'track', genres:LS.get('genres', []), moreGenres:false, days:'7',
   top:{}, topBusy:false, topErr:null, busy:false, err:null, result:null, upd:LS.get('upd2',null), updBusy:false, updErr:null,
-  sheet:null, search:null, q:'', vibeOpen:LS.get('vibeOpen', null), vtab:'songs', vsug:{}, snd:null, sndEdit:false, info:null, infoRank:false, libType:'track', libQ:'', libShow:100, librec:{}, vedit:null, vpick:null, vmsg:null, vsaving:false, rankGenres:LS.get('rankGenres', []), moreRankGenres:false, newKind:'song', newDays:'7', statRange:'7', sortBy:LS.get('sortBy','hours'), statSort:LS.get('statSort','hours'), plReady:false, polling:false, importMsg:null, resolving:false };
+  sheet:null, search:null, q:'', vibeOpen:LS.get('vibeOpen', null), vtab:'songs', vsug:{}, snd:null, sndEdit:false, info:null, infoRank:false, libType:'track', libQ:'', libGenres:LS.get('libGenres', []), moreLibGenres:false, libShow:100, librec:{}, vedit:null, vpick:null, vmsg:null, vsaving:false, rankGenres:LS.get('rankGenres', []), moreRankGenres:false, newKind:'song', newDays:'7', statRange:'7', sortBy:LS.get('sortBy','hours'), statSort:LS.get('statSort','hours'), plReady:false, polling:false, importMsg:null, resolving:false };
 let meta = LS.get('meta', {});
 let ranks = LS.get('ranks', {artist:[], album:[], track:[]});
 let lists = LS.get('lists', {heard:[], nope:[]});
@@ -962,9 +962,104 @@ function soundWords(x){
   return w;
 }
 
+/* ---------- filling sound gaps: Deezer, then Rotation's own listen to a 30-second preview ---------- */
+function fft(re, im){
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++){ let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j){ [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
+  for (let len = 2; len <= n; len <<= 1){
+    const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len){ let cr = 1, ci = 0;
+      for (let k = 0; k < len / 2; k++){ const a = i + k, b = a + len / 2;
+        const tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+        const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr; } }
+  }
+}
+const clamp01 = x => Math.max(0, Math.min(1, x));
+async function analyzeAudio(buf){
+  const AC = window.OfflineAudioContext || window.webkitOfflineAudioContext; if (!AC) return null;
+  const sr = 22050;
+  const decoded = await new AC(1, 1, sr).decodeAudioData(buf.slice(0));
+  const off = new AC(1, Math.max(1, Math.ceil(decoded.duration * sr)), sr);
+  const node = off.createBufferSource(); node.buffer = decoded; node.connect(off.destination); node.start();
+  const x = (await off.startRendering()).getChannelData(0);
+  const N = 1024, H = 512, nF = Math.floor((x.length - N) / H);
+  if (nF < 100) return null;
+  const win = new Float32Array(N).map((_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1)));
+  const re = new Float32Array(N), im = new Float32Array(N), prev = new Float32Array(N / 2), flux = new Float32Array(nF);
+  let rmsSum = 0, cenSum = 0, hfSum = 0, flatSum = 0, frames = 0;
+  const binHz = sr / N, hfBin = Math.floor(4000 / binHz);
+  for (let f = 0; f < nF; f++){
+    let e = 0;
+    for (let i = 0; i < N; i++){ const v = x[f * H + i]; e += v * v; re[i] = v * win[i]; im[i] = 0; }
+    rmsSum += Math.sqrt(e / N);
+    fft(re, im);
+    let tot = 0, wsum = 0, hf = 0, logSum = 0, fl = 0;
+    for (let k = 1; k < N / 2; k++){
+      const m = Math.sqrt(re[k] * re[k] + im[k] * im[k]);
+      tot += m; wsum += m * k * binHz; if (k >= hfBin) hf += m; logSum += Math.log(m + 1e-9);
+      const d = m - prev[k]; if (d > 0) fl += d; prev[k] = m;
+    }
+    flux[f] = fl;
+    if (tot > 1e-3){ cenSum += wsum / tot; hfSum += hf / tot; flatSum += Math.exp(logSum / (N / 2 - 1)) / (tot / (N / 2 - 1)); frames++; }
+  }
+  if (!frames) return null;
+  // Tempo: how regularly the sound "hits", checked across 60-200 beats per minute
+  const meanF = flux.reduce((a, b) => a + b, 0) / nF;
+  const on = flux.map((v, i) => { let s = 0, c = 0; for (let j = Math.max(0, i - 8); j <= Math.min(nF - 1, i + 8); j++){ s += flux[j]; c++; } return Math.max(0, v - s / c); });
+  const fps = sr / H; let best = 0, bestBpm = 120, ac0 = on.reduce((a, b) => a + b * b, 0) || 1;
+  for (let bpm = 60; bpm <= 200; bpm += 0.5){
+    const lag = fps * 60 / bpm, l0 = Math.floor(lag), fr = lag - l0; let s = 0;
+    for (let i = 0; i + l0 + 1 < nF; i++) s += on[i] * (on[i + l0] * (1 - fr) + on[i + l0 + 1] * fr);
+    const w = Math.exp(-0.5 * Math.pow(Math.log2(bpm / 115) / 0.9, 2));
+    if (s * w > best){ best = s * w; bestBpm = bpm; }
+  }
+  const beat = clamp01((best / ac0) * 1.6);
+  const rms = rmsSum / nF, db = 20 * Math.log10(rms + 1e-9);
+  const loud = clamp01((db + 32) / 24), busy = clamp01(meanF / (rms * N * 0.9 + 1e-9));
+  const centroid = cenSum / frames, hfr = hfSum / frames, flat = flatSum / frames;
+  const energy = clamp01(0.55 * loud + 0.3 * busy + 0.15 * clamp01((centroid - 1200) / 2500));
+  const danceability = clamp01(0.55 * beat + 0.25 * (bestBpm >= 85 && bestBpm <= 135 ? 1 : 0.4) + 0.2 * energy);
+  const acousticness = clamp01(1.15 - hfr * 3.2 - flat * 2.2 - loud * 0.35);
+  const valence = clamp01(0.45 * clamp01((centroid - 1300) / 2200) + 0.35 * energy + 0.2 * (bestBpm > 110 ? 1 : 0.3));
+  return {energy:+energy.toFixed(3), danceability:+danceability.toFixed(3), acousticness:+acousticness.toFixed(3), valence:+valence.toFixed(3), tempo:Math.round(bestBpm), speechiness:null};
+}
+let DZTRIED = null;
+async function fillMissingSound(items, max = 12){
+  if (!CLOUD) return;
+  const F = await featCache();
+  if (!DZTRIED){ try{ DZTRIED = new Set((await IDB.get('dztried')) || []); }catch{ DZTRIED = new Set(); } }
+  const need = items.filter(s => s?.id && F[s.id] === null && !soundEdits()[s.id] && !DZTRIED.has(s.id)).slice(0, max);
+  if (!need.length) return;
+  for (let i = 0; i < need.length; i += 10){
+    const chunk = need.slice(i, i + 10);
+    let res;
+    try{ const {data, error} = await sb.functions.invoke('vibe-data', {body:{src:'deezer', items:chunk.map(s => ({artist:firstArtist(s), track:s.name}))}});
+      if (error){ st.vibeDataMissing = true; return; } res = data?.results || []; }
+    catch{ st.vibeDataMissing = true; return; }
+    for (let j = 0; j < chunk.length; j++){
+      const s = chunk[j], r = res[j]; DZTRIED.add(s.id);
+      if (!r) continue;
+      let est = null;
+      if (r.preview){
+        try{
+          let buf;
+          try{ const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 15000); const a = await fetch(r.preview, {signal:ctl.signal}); if (a.ok) buf = await a.arrayBuffer(); clearTimeout(tm); }catch{}
+          if (!buf){ const {data} = await sb.functions.invoke('vibe-data', {body:{src:'preview', url:r.preview}}); if (data instanceof Blob) buf = await data.arrayBuffer(); }
+          if (buf) est = await analyzeAudio(buf);
+        }catch(e){ console.warn('preview analysis failed', e); }
+      }
+      if (est) F[s.id] = {...est, tempo:r.bpm > 0 ? r.bpm : est.tempo, src:'preview'};
+      else if (r.bpm > 0) F[s.id] = {energy:null, valence:null, danceability:null, acousticness:null, speechiness:null, tempo:r.bpm, src:'deezer'};
+    }
+  }
+  IDB.set('dztried', [...DZTRIED]).catch(() => {});
+  saveCaches();
+}
+
 /* ---------- what a vibe sounds like, and what else fits it ---------- */
 const FEATS = ['energy','valence','danceability','acousticness','speechiness','tempo'];
-const fval = (x, f) => f === 'tempo' ? (x.tempo || 0) / 200 : x[f];
+const fval = (x, f) => x[f] == null ? null : f === 'tempo' ? x.tempo / 200 : x[f];
 function nameGenreMap(){
   const m = new Map();
   const add = a => { if (a?.name && a.id){ const g = artistGenres(a.id); if (g && g.length) m.set(norm(a.name), g); } };
@@ -973,13 +1068,14 @@ function nameGenreMap(){
   vibes().forEach(v => v.songs.forEach(s => (s.artists || []).forEach(add)));
   return m;
 }
-function genresOf(c, NG){ const g = itemGenres(c); return g.length ? g : (NG.get(norm(firstArtist(c))) || []); }
+function genresOf(c, NG){ const g = itemGenres(c); return g.length ? g : (NG.get(norm(firstArtist(c))) || GN[norm(firstArtist(c))] || []); }
 async function vibeProfile(v, NG){
   const songs = v.songs, n = songs.length || 1;
   const artists = new Map(), genres = new Map(), tags = new Map();
   songs.forEach(s => { const names = (s.artists?.length ? s.artists.map(a => a.name) : [firstArtist(s)]); names.forEach(a => artists.set(norm(a), (artists.get(norm(a)) || 0) + 1)); });
   songs.forEach(s => genresOf(s, NG).forEach(g => genres.set(g, (genres.get(g) || 0) + 1)));
   const F = await fetchFeatures(songs.map(s => s.id));
+  await fillMissingSound(songs, 15);
   const fv = songs.map(s => featOf(s.id)).filter(Boolean), mean = {}, sd = {};
   FEATS.forEach(f => { const xs = fv.map(x => fval(x, f)).filter(x => x != null && !isNaN(x));
     if (xs.length){ const m = xs.reduce((a, b) => a + b, 0) / xs.length; mean[f] = m; sd[f] = Math.max(0.08, Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / xs.length)); } });
@@ -1082,6 +1178,7 @@ async function computeSuggestions(v){
     // 3. Sound and tags for the best candidates, then the final order
     const both = [...mineL, ...freshL];
     const F = await fetchFeatures(both.map(c => c.id));
+    await fillMissingSound([...mineL.slice(0, 8), ...freshL.slice(0, 8)], 16);
     const T = await fetchTags([...mineL.slice(0, 30), ...freshL.slice(0, 30)]);
     const rank = L => L.map(c => ({...c, ...finalScore(c, P, F, T, NG)})).sort((a, b) => b.s - a.s).slice(0, 12);
     S.mine = rank(mineL); S.fresh = rank(freshL); S.ts = Date.now();
@@ -1393,9 +1490,34 @@ function artistGenres(id){
   for (const r of ['short_term','medium_term','long_term']){ const a = st.top[r]?.artists.find(x => x.id === id); if (a) return a.genres || []; }
   return null;
 }
+const GN = LS.get('gnames', {});
+function nameGenres(name, id){
+  const g = id ? artistGenres(id) : null;
+  if (g && g.length) return g;
+  return GN[norm(name)] || [];
+}
 function itemGenres(it){
-  if (it.type === 'artist') return it.genres?.length ? it.genres : (artistGenres(it.id) || []);
-  return [...new Set((it.artists || []).flatMap(a => artistGenres(a.id) || []))];
+  if (it.type === 'artist') return it.genres?.length ? it.genres : nameGenres(it.name, it.id);
+  const names = it.artists?.length ? it.artists : [{name:firstArtist(it), id:''}];
+  return [...new Set(names.flatMap(a => nameGenres(a.name, a.id)))];
+}
+let gnBusy = false;
+async function fillGenreNames(names, max = 16){
+  if (!CLOUD || gnBusy || st.gnOff) return;
+  const need = [...new Set(names.filter(Boolean))].filter(n => !(norm(n) in GN)).slice(0, max);
+  if (!need.length) return;
+  gnBusy = true;
+  try{
+    for (let i = 0; i < need.length; i += 8){
+      const chunk = need.slice(i, i + 8);
+      const {data, error} = await sb.functions.invoke('vibe-data', {body:{src:'genres', artists:chunk}});
+      if (error){ st.gnOff = true; st.vibeDataMissing = true; break; }
+      chunk.forEach((n, j) => { GN[norm(n)] = data?.results?.[j]?.genres || []; });
+      LS.set('gnames', GN); LIBC = null;
+      if (['library','rank','vibes'].includes(st.tab)) render();
+    }
+  }catch{ st.gnOff = true; }
+  finally{ gnBusy = false; }
 }
 let genreFetching = false;
 async function fillGenres(items){
@@ -1406,6 +1528,8 @@ async function fillGenres(items){
   try{ await pool(ids.slice(0, 60), 2, async id => { try{ const a = await capi('/artists/' + id, 24 * 7); AG[id] = a.genres || []; }catch(e){ if (/limiting|session/.test(e.message)) throw e; } }); }catch{}
   LS.set('agenres', AG); genreFetching = false;
   if (st.tab === 'rank') render();
+  const empty = items.filter(it => !itemGenres(it).length);
+  if (empty.length) fillGenreNames(empty.flatMap(it => it.type === 'artist' ? [it.name] : (it.artists?.length ? it.artists.map(a => a.name) : [firstArtist(it)])));
 }
 function viewRank(){
   const type = st.rankType, arr = ranks[type];
@@ -1684,14 +1808,14 @@ function songSound(s){
   if (!FEAT || !(s.id in FEAT)) return vfeatBusy ? 'Checking sound…' : '';
   const x = featOf(s.id); if (!x) return 'No sound data · tap to add';
   const w = soundWords(x);
-  return (w.length ? w.join(' · ') : 'Middle of the road') + (x.edited ? ' · edited' : '');
+  return (w.length ? w.join(' · ') : 'Middle of the road') + (x.edited ? ' · edited' : x.src === 'preview' || x.src === 'deezer' ? ' · estimated' : '');
 }
 function viewVibe(v){
   const par = v.parent && vibeById(v.parent);
   const S = st.vsug[v.id];
   const ids = v.songs.map(s => s.id).filter(Boolean);
-  if (ids.length && !vfeatBusy && (!FEAT || ids.some(id => !(id in FEAT)))){
-    vfeatBusy = true; fetchFeatures(ids).catch(() => {}).finally(() => { vfeatBusy = false; if (st.tab === 'vibes') render(); });
+  if (ids.length && !vfeatBusy && (!FEAT || ids.some(id => !(id in FEAT)) || (CLOUD && DZTRIED && v.songs.some(s => s.id && FEAT[s.id] === null && !DZTRIED.has(s.id))))){
+    vfeatBusy = true; fetchFeatures(ids).then(() => fillMissingSound(v.songs, 20)).catch(() => {}).finally(() => { vfeatBusy = false; if (st.tab === 'vibes') render(); });
   }
   const songs = v.songs.length ? `<ul class="list">${v.songs.map(s => { seen[s.k] = s; const snd = songSound(s); return `<li class="row nopos">${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener" aria-label="Play ${esc(s.name)}">${art(s)}</a>` : art(s)}
       <button class="songbtn" data-act="info" data-k="${esc(s.k)}" aria-label="More about ${esc(s.name)}"><div class="name">${esc(s.name)}</div><div class="sub">${esc(s.sub)}</div>${snd ? `<div class="why2">${esc(snd)}</div>` : ''}</button>
@@ -1746,9 +1870,9 @@ function radarSVG(cur, orig){
 }
 function soundBars(cur, orig){
   return `<div class="bars">${SLIDERS.map(([k, label, lo, hi]) => {
-    const v = nv(k, cur[k]) ?? 0.5, o = orig ? nv(k, orig[k]) : null;
-    const word = v < 0.35 ? lo : v > 0.65 ? hi : 'In between';
-    const num = k === 'tempo' ? Math.round(cur[k] ?? 125) + ' BPM' : Math.round(v * 100);
+    const has = cur[k] != null, v = nv(k, cur[k]) ?? 0, o = orig ? nv(k, orig[k]) : null;
+    const word = !has ? 'Unknown' : v < 0.35 ? lo : v > 0.65 ? hi : 'In between';
+    const num = !has ? '—' : k === 'tempo' ? Math.round(cur[k]) + ' BPM' : Math.round(v * 100);
     return `<div class="bar"><div class="barh"><b>${label}</b><span>${esc(word)} · ${num}</span></div>
       <div class="track"><span class="fill" style="width:${(v * 100).toFixed(0)}%"></span>${o != null && Math.abs(o - v) > 0.01 ? `<span class="was" style="left:${(o * 100).toFixed(0)}%" title="Original"></span>` : ''}</div></div>`; }).join('')}</div>`;
 }
@@ -1760,6 +1884,8 @@ function soundSheet(){
   const head = `<div class="sndtop">${art(it)}<div style="min-width:0"><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.sub)}</div></div>
     <button class="btn small ${editing ? 'primary' : ''}" data-act="snd-toggle">${editing ? 'Done editing' : 'Edit'}</button></div>`;
   const src = edited ? `<p class="note" style="margin:8px 0 0">Edited by you${base ? ' · the dashed outline is the original' : ''}.</p>`
+    : base?.src === 'preview' ? '<p class="note" style="margin:8px 0 0">Estimated by Rotation from a 30-second preview (via Deezer), since the music data sites don’t have this song. It can be off, so tap Edit if it is.</p>'
+    : base?.src === 'deezer' ? '<p class="note" style="margin:8px 0 0">Only the tempo was found (from Deezer). Tap Edit to fill in the rest.</p>'
     : base ? '<p class="note" style="margin:8px 0 0">From ReccoBeats, a free music data site.</p>'
     : '<p class="note" style="margin:8px 0 0">The music data site doesn’t have this song yet. Tap Edit to set its sound yourself.</p>';
   const reset = edited ? `<button class="btn" data-act="snd-reset">${base ? 'Reset to original' : 'Clear my values'}</button>` : '';
@@ -1841,7 +1967,7 @@ function infoSheet(){
   else if (infoBusy !== it.k && it.id){
     infoBusy = it.k;
     const jobs = [];
-    if (isT && it.id) jobs.push(fetchFeatures([it.id]));
+    if (isT && it.id) jobs.push(fetchFeatures([it.id]).then(() => fillMissingSound([it], 1)));
     if (it.type !== 'album' && !itemGenres(it).length) jobs.push(fillGenres([it]));
     if (jobs.length) Promise.all(jobs).catch(() => {}).finally(() => { if (st.info === it.k) renderSheet(); });
   }
@@ -1879,17 +2005,28 @@ function libRow(it, pos, big, small, extra){
   seen[it.k] = it; const t = tierOf(it.k);
   return `<li class="row"><span class="pos">${pos}</span>${art(it)}
     <button class="songbtn" data-act="info" data-k="${esc(it.k)}"><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.sub)}</div>${extra ? `<div class="why2">${esc(extra)}</div>` : ''}</button>
-    <span class="rt">${t ? `<span class="tierchip t-${t}">${t}</span>` : ''}${big !== '' ? `<span class="hrs">${big}<small>${small}</small></span>` : ''}</span></li>`;
+    <span class="rt">${big !== '' ? `<span class="hrs">${big}<small>${small}</small></span>` : ''}<button class="tierbtn" ${t ? `data-t="${t}"` : ''} data-act="info" data-rank="1" data-k="${esc(it.k)}" aria-label="${t ? 'Ranked ' + t + ', change rank for' : 'Rank'} ${esc(it.name)}">${t || '+'}</button></span></li>`;
 }
 function viewLibrary(){
   const type = st.libType;
   if (!st.plReady){ loadPlays().then(render); return `<section class="wrap"><h1 class="page-title">Library</h1><p class="muted">Loading…</p></section>`; }
   if (!SMETA){ smeta().then(render); }
-  const L = libData(), q = norm(st.libQ), show = st.libShow;
-  const match = (...xs) => !q || xs.some(x => norm(x).includes(q));
+  const L = libData(), show = st.libShow, q = '';
+  const gOf = name => nameGenres(name, L.arts.get(norm(name))?.id);
+  const pool0 = type === 'track' ? L.songList.map(e => String(e.sub).split(', ')[0]) : type === 'artist' ? L.artistList.map(a => a.name) : L.albumList.map(a => a.artist);
+  const counts = new Map(); pool0.forEach(n => gOf(n).forEach(g => counts.set(g, (counts.get(g) || 0) + 1)));
+  const sel = st.libGenres.filter(g => counts.has(g));
+  const match = name => !sel.length || gOf(name).some(g => sel.includes(g));
+  const orderedG = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]);
+  const shownG = st.moreLibGenres ? orderedG : [...new Set([...orderedG.slice(0, 12), ...sel])];
+  const missingG = L.artistList.slice(0, 300).filter(a => !gOf(a.name).length);
+  if (missingG.length && !gnBusy && CLOUD && !st.gnOff) setTimeout(() => fillGenreNames(missingG.map(a => a.name), 16), 400);
+  const chips = orderedG.length ? `<div class="ghead"><b>Genre${sel.length ? ' \u00b7 ' + sel.map(titleCase).join(', ') : ''}</b>${sel.length ? '<button class="linkbtn" data-act="lgenre-clear">Show all</button>' : ''}</div>
+    <div class="chips" style="margin-bottom:10px">${shownG.map(g => `<button class="chip" data-act="lgenre" data-g="${esc(g)}" aria-pressed="${sel.includes(g)}">${esc(titleCase(g))}</button>`).join('')}${orderedG.length > 12 ? `<button class="chip more" data-act="lgenre-more">${st.moreLibGenres ? 'Fewer' : 'More genres'}</button>` : ''}</div>`
+    : '<p class="note">Looking up genres\u2026</p>';
   let rows = [], total = 0, note = '';
   if (type === 'track'){
-    const list = L.songList.filter(e => match(e.name, e.sub)); total = list.length;
+    const list = L.songList.filter(e => match(String(e.sub).split(', ')[0])); total = list.length;
     rows = list.slice(0, show).map((e, i) => libRow(songItem(e), i + 1, e.c, e.c === 1 ? 'play' : 'plays'));
     note = `${L.songList.length.toLocaleString()} songs you’ve played, most played first.`;
   } else if (type === 'artist'){
@@ -1897,7 +2034,7 @@ function viewLibrary(){
     rows = list.slice(0, show).map((a, i) => libRow(artistItem(a, `${fmtDur(a.ms)} listened`), i + 1, a.n, a.n === 1 ? 'song' : 'songs'));
     note = `${L.artistList.length.toLocaleString()} artists, ordered by how many different songs of theirs you’ve played.`;
   } else {
-    const list = L.albumList.filter(a => match(a.name, a.artist)); total = list.length;
+    const list = L.albumList.filter(a => match(a.artist)); total = list.length;
     rows = list.slice(0, show).map((a, i) => libRow(albumItem(a), i + 1, a.n, a.n === 1 ? 'song' : 'songs'));
     note = `${L.albumList.length.toLocaleString()} albums, ordered by how many different songs you’ve played from each.`;
     if (L.unknown){
@@ -1916,9 +2053,9 @@ function viewLibrary(){
     <h1 class="page-title">Library</h1>
     <p class="lede">Everything you’ve listened to, then new ${noun} you’d probably like.</p>
     ${seg('libType', [['track','Songs'],['album','Albums'],['artist','Artists']])}
-    <div class="search"><input id="libq" type="search" value="${esc(st.libQ)}" placeholder="Filter your ${noun}" aria-label="Filter"></div>
-    <p class="note">${note}</p>
-    ${rows.length ? `<ol class="list">${rows.join('')}</ol>` : `<p class="muted">${q ? 'No matches.' : 'Nothing here yet. Import your Spotify history in Stats to fill this in.'}</p>`}
+    ${chips}
+    <p class="note">${sel.length ? `${total.toLocaleString()} ${noun} in ${sel.map(titleCase).join(' or ')}${missingG.length && CLOUD && !st.gnOff ? ' so far (still finding genres for ' + missingG.length + ' artists)' : ''}.` : note}</p>
+    ${rows.length ? `<ol class="list">${rows.join('')}</ol>` : `<p class="muted">${sel.length ? 'Nothing in that genre yet.' : 'Nothing here yet. Import your Spotify history in Stats to fill this in.'}</p>`}
     ${total > show ? `<div class="actions" style="margin:14px 0"><button class="btn" data-act="lib-more">Show more (${(total - show).toLocaleString()} left)</button></div>` : ''}
     ${q ? '' : `<h2 class="h2" style="margin-top:34px">${type === 'track' ? 'Songs' : type === 'album' ? 'Albums' : 'Artists'} you haven’t played yet</h2>${recs}`}
   </section>`;
@@ -1941,7 +2078,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act;
   if (a === 'tab'){ st.tab = b.dataset.tab; LS.set('tab', st.tab); st.sheet = null; render(); window.scrollTo(0, 0); }
-  else if (a === 'set'){ if (b.dataset.key === 'libType'){ st.libShow = 100; st.libQ = ''; } st[b.dataset.key] = b.dataset.val; if (['disc','sortBy','statSort'].includes(b.dataset.key)) LS.set(b.dataset.key, b.dataset.val); if (b.dataset.key === 'range') st.topErr = null; render(); }
+  else if (a === 'set'){ if (b.dataset.key === 'libType'){ st.libShow = 100; } st[b.dataset.key] = b.dataset.val; if (['disc','sortBy','statSort'].includes(b.dataset.key)) LS.set(b.dataset.key, b.dataset.val); if (b.dataset.key === 'range') st.topErr = null; render(); }
   else if (a === 'open'){ st.add = null; st.sheet = b.dataset.k; renderSheet(); }
   else if (a === 'addto') openAdd(b.dataset.t);
   else if (a === 'add-close'){ st.add = null; render(); }
@@ -1960,6 +2097,9 @@ document.addEventListener('click', e => {
   else if (a === 'close'){ st.sheet = null; st.vedit = null; st.vpick = null; st.snd = null; st.info = null; st.infoRank = false; renderSheet(); }
   else if (a === 'info'){ st.add = null; st.sheet = null; st.vpick = null; st.snd = null; st.info = b.dataset.k; st.infoRank = !!b.dataset.rank; infoBusy = ''; renderSheet(); }
   else if (a === 'lib-more'){ st.libShow += 100; render(); }
+  else if (a === 'lgenre'){ const g = b.dataset.g; st.libGenres = st.libGenres.includes(g) ? st.libGenres.filter(x => x !== g) : [...st.libGenres, g]; LS.set('libGenres', st.libGenres); st.libShow = 100; render(); }
+  else if (a === 'lgenre-clear'){ st.libGenres = []; LS.set('libGenres', []); render(); }
+  else if (a === 'lgenre-more'){ st.moreLibGenres = !st.moreLibGenres; render(); }
   else if (a === 'lib-recs'){ libRecs(st.libType); }
   else if (a === 'info-rank'){ st.infoRank = !st.infoRank; renderSheet(); }
   else if (a === 'ipick'){ const it = itemOf(st.info); if (it){ setTier(it, b.dataset.t); toast(`Ranked ${b.dataset.t}`); render(); } }
