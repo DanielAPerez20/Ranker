@@ -149,7 +149,7 @@ nav button[aria-current=page]{color:var(--accent)}
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v11</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v12</small></span>
   <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button>
 </header>
 <main id="app"></main>
@@ -544,6 +544,19 @@ async function pullPlays(){
   pushPlays([]);
   if (got && st.tab === 'stats') render();
 }
+// Give the background sync permission to check Spotify (only present right after signing in).
+async function saveSyncToken(sess){
+  const rt = sess?.provider_refresh_token; if (!CLOUD || !rt || !sess.user) return;
+  const {error} = await sb.from('spotify_tokens').upsert({user_id:sess.user.id, refresh_token:rt, updated_at:new Date().toISOString()});
+  if (error) console.warn('background sync not set up yet', error.message);
+}
+async function loadSyncStatus(){
+  if (!CLOUD || !user || st.syncLoaded) return;
+  st.syncLoaded = true;
+  const {data, error} = await sb.from('spotify_tokens').select('last_run,last_error,last_added').eq('user_id', user.id).maybeSingle();
+  st.sync = error ? null : (data || {none:true});
+  if (st.tab === 'stats') render();
+}
 async function sbLogin(){
   if (!getCid()){ toast('The app’s Spotify Client ID is missing from CONFIG.'); return; }
   const {error} = await sb.auth.signInWithOAuth({provider:'spotify', options:{redirectTo:REDIRECT, scopes:SCOPES}});
@@ -921,6 +934,17 @@ function statRow(e, pos){
     artists:m?.artists || (e.aid ? [{id:e.aid, name:e.a.split(', ')[0]}] : [])}, pos, extra);
   return `<li class="row"><span class="pos">${pos}</span>${art({type:'track', name:e.n, img})}<div><div class="name">${esc(e.n)}</div><div class="sub">${esc(e.a)}</div><div class="sub">${extra}</div></div><span></span></li>`;
 }
+function syncLine(){
+  if (!CLOUD){ return '<p class="note" style="margin:12px 0 0">Between imports, open Rotation at least every few hours of listening so no plays are missed.</p>'; }
+  loadSyncStatus();
+  const s = st.sync;
+  if (!s) return '';
+  if (s.none) return '<p class="note" style="margin:12px 0 0">Background tracking is off, so open Rotation every few hours of listening. To turn it on, sign out and back in once after it’s set up in Supabase.</p>';
+  if (s.last_error) return `<p class="err" style="margin:12px 0 0;font-size:14px">Background tracking stopped: ${esc(s.last_error)}</p>`;
+  if (!s.last_run) return '<p class="note" style="margin:12px 0 0">Background tracking is on. The first check runs within 30 minutes.</p>';
+  return `<p class="note" style="margin:12px 0 0">Background tracking is on: Rotation checks Spotify every 30 minutes, even when the app is closed. Last check ${ago(s.last_run)}.</p>`;
+}
+function ago(iso){ const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000)); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; }
 function viewStats(){
   const days = Number(st.statRange), word = {7:'week', 30:'month', 365:'year'}[days];
   const head = `<h1 class="page-title">Your listening</h1>
@@ -963,7 +987,7 @@ function viewStats(){
       </ol>
       <label class="btn primary filepick">Import history<input id="histfile" type="file" accept=".json,.zip,application/json,application/zip" multiple></label>
       ${st.importMsg ? `<p class="${st.importMsg.err ? 'err' : 'muted'}" style="margin:12px 0 0">${esc(st.importMsg.text)}</p>` : ''}
-      <p class="note" style="margin:12px 0 0">Between imports, open Rotation at least every few hours of listening so no plays are missed.</p>
+      ${syncLine()}
     </div>
   </section>`;
 }
@@ -1161,8 +1185,8 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && (st.sheet 
 (async () => {
   try{ await handleCallback(); }catch(e){ st.authErr = e.message; }
   if (CLOUD){
-    const {data} = await sb.auth.getSession(); user = data.session?.user || null;
-    sb.auth.onAuthStateChange((ev, sess) => { const was = user?.id; user = sess?.user || null; if (user && user.id !== was) cloudPull(); });
+    const {data} = await sb.auth.getSession(); user = data.session?.user || null; saveSyncToken(data.session);
+    sb.auth.onAuthStateChange((ev, sess) => { const was = user?.id; user = sess?.user || null; saveSyncToken(sess); if (user && user.id !== was) cloudPull(); });
     if (user && !LS.get('tok') && !st.authErr){
       // Spotify already approved this app at sign-in, so this hop comes straight back.
       let last = 0; try{ last = Number(sessionStorage.getItem('rot_hop')) || 0; }catch{}
