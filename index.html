@@ -241,6 +241,15 @@ nav button[aria-current=page]{color:var(--accent)}
 .gtag{flex:none;font-size:11px;font-weight:600;line-height:1;padding:3px 7px;border-radius:999px;background:var(--bg);border:1px solid var(--line);color:var(--muted)}
 #npbar{position:fixed;left:8px;right:8px;bottom:calc(66px + env(safe-area-inset-bottom,0px));z-index:9;max-width:624px;margin:0 auto;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:16px;background:var(--surface);border:1px solid var(--line);box-shadow:0 10px 30px -14px rgba(40,12,80,.5)}
 #npbar[hidden]{display:none}
+.stylebox{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.stylebox b{font-size:16px}
+.fitlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.fitlist li{display:flex;align-items:center;gap:10px;min-width:0}
+.fitlist .fn{flex:1;min-width:0;display:flex;flex-direction:column}
+.fitlist .fn .note{margin:0;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fitlist .fp{font-weight:800;color:var(--accent);font-size:14px}
+.fitpct{font-size:12px;font-weight:700;color:var(--muted);margin-left:6px}
+.fitpct.best{color:var(--accent)}
 #npbar{flex-direction:column;align-items:stretch}
 .nprow{display:flex;align-items:center;gap:10px;min-width:0}
 .nprank{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
@@ -273,7 +282,7 @@ nav button[hidden]{display:none}
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v43</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v44</small></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button></span>
 </header>
 <main id="app"></main>
@@ -2064,6 +2073,187 @@ function vibesTree(){
   return out;
 }
 function vchips(v){ return (v.summary || []).length ? `<div class="vchips">${v.summary.map(w => `<span class="vchip">${esc(w)}</span>`).join('')}</div>` : ''; }
+/* ---------- styles: sorting songs into narrower sub-genres by genre tags and sound ---------- */
+// t = tempo (BPM), e = energy, d = danceability, a = acoustic, s = rap/talking, v = mood (0 moody, 1 upbeat)
+const STYLES = [
+  {id:'ukg', fam:'dance', name:'UK garage / bassline', kw:['uk garage','bassline','speed garage','2-step','2 step','uk funky','garage house','future garage','breakbeat'], t:[128,142], e:[.6,1], d:[.65,1], desc:'Skippy, swung drums with heavy wobbly bass and chopped vocals'},
+  {id:'tech', fam:'dance', name:'Tech house', kw:['tech house','minimal tech house','minimal house'], t:[123,130], e:[.65,.95], d:[.72,1], s:[0,.15], desc:'Steady kick and a rolling groove, few vocals, made for the club'},
+  {id:'bassh', fam:'dance', name:'Bass house', kw:['bass house','g-house','g house','fidget house','future house','jackin house'], t:[124,130], e:[.8,1], d:[.6,1], desc:'Harder and grittier, built around a big bass drop'},
+  {id:'deep', fam:'dance', name:'Deep / melodic house', kw:['deep house','melodic house','progressive house','organic house','melodic techno','indie dance','lo-fi house'], t:[114,124], e:[.35,.72], a:[0,.4], desc:'Smooth, warm and moody, more chords and atmosphere'},
+  {id:'afro', fam:'dance', name:'Afro house', kw:['afro house','amapiano','afro tech','3-step','afro deep'], t:[110,124], e:[.5,.85], d:[.7,1], desc:'Percussion-heavy, hypnotic and tribal'},
+  {id:'disco', fam:'dance', name:'Disco / funky house', kw:['nu disco','nu-disco','disco house','french house','funky house','filter house','italo disco','disco'], t:[112,126], d:[.72,1], v:[.55,1], desc:'Groovy basslines, disco samples, feel-good'},
+  {id:'techno', fam:'dance', name:'Techno', kw:['techno','hard techno','industrial techno','acid techno','hardgroove'], t:[128,155], e:[.7,1], v:[0,.4], s:[0,.1], desc:'Driving, dark and repetitive'},
+  {id:'dnb', fam:'dance', name:'Drum & bass', kw:['drum and bass','drum & bass','dnb','jungle','liquid funk','neurofunk'], t:[160,180], e:[.7,1], desc:'Fast breakbeats and deep rolling bass'},
+  {id:'dub', fam:'dance', name:'Dubstep / bass music', kw:['dubstep','riddim','brostep','bass music','trap edm'], t:[135,152], e:[.8,1], desc:'Half-time beats and heavy, aggressive bass'},
+  {id:'edm', fam:'dance', name:'Big-room / festival EDM', kw:['edm','big room','electro house','progressive electro house','festival','trance','hardstyle','dance pop edm'], t:[124,132], e:[.8,1], v:[.4,1], desc:'Big builds and drops, festival energy'},
+  {id:'house', fam:'dance', name:'Classic house', kw:['house','chicago house','vocal house','soulful house','piano house','classic house'], t:[118,128], d:[.7,1], desc:'Four-on-the-floor groove with soulful vocals or piano'},
+  {id:'trap', fam:'hiphop', name:'Trap / hype rap', kw:['trap','rage','plugg','atl hip hop','southern hip hop','dirty south','crunk','memphis rap'], e:[.62,1], s:[.08,1], desc:'Booming 808s and hi-hats, high energy'},
+  {id:'chillrap', fam:'hiphop', name:'Chill / melodic rap', kw:['melodic rap','cloud rap','alternative hip hop','emo rap','lo-fi hip hop','chill rap','conscious hip hop','jazz rap'], e:[0,.62], desc:'Laid-back, melodic or moody rap'},
+  {id:'drill', fam:'hiphop', name:'Drill', kw:['drill','uk drill','ny drill','brooklyn drill','chicago drill','bronx drill'], t:[136,148], s:[.15,1], desc:'Sliding 808s and dark, choppy drums'},
+  {id:'boombap', fam:'hiphop', name:'Boom bap / classic rap', kw:['boom bap','east coast hip hop','old school hip hop','golden age hip hop','hardcore hip hop','west coast hip hop','g-funk'], t:[84,100], desc:'Sampled loops and hard-hitting classic drums'},
+  {id:'rap', fam:'hiphop', name:'Rap', kw:['hip hop','rap','pop rap','grime'], s:[.1,1], desc:'Rap that doesn’t fit a narrower style'},
+  {id:'reggaeton', fam:'latin', name:'Reggaeton', kw:['reggaeton','perreo','urbano latino','dembow','reggaeton flow'], t:[85,105], d:[.7,1], desc:'Dembow rhythm, made to dance'},
+  {id:'latintrap', fam:'latin', name:'Latin trap', kw:['latin trap','trap latino'], desc:'Trap beats with Spanish-language rap'},
+  {id:'tropical', fam:'latin', name:'Salsa / bachata / tropical', kw:['salsa','bachata','merengue','cumbia','tropical','timba'], a:[.15,1], desc:'Live percussion and partner-dance rhythms'},
+  {id:'mexican', fam:'latin', name:'Regional Mexican / corridos', kw:['corrido','corridos tumbados','regional mexican','banda','norteno','sierreno','mariachi'], desc:'Guitars, brass and storytelling'},
+  {id:'latinpop', fam:'latin', name:'Latin pop', kw:['latin pop','latin'], desc:'Spanish-language pop'},
+  {id:'reddirt', fam:'country', name:'Red dirt / Americana', kw:['red dirt','americana','alt country','alternative country','outlaw country','texas country','country rock','folk rock','heartland rock'], a:[.2,1], desc:'Raw, acoustic-leaning storytelling'},
+  {id:'countrypop', fam:'country', name:'Modern country', kw:['contemporary country','country pop','modern country','country road','country','bro country'], desc:'Polished radio country'},
+  {id:'folk', fam:'country', name:'Folk / singer-songwriter', kw:['folk','indie folk','singer-songwriter','acoustic','stomp and holler','bluegrass'], a:[.45,1], e:[0,.6], desc:'Acoustic and intimate'},
+  {id:'altrnb', fam:'rnb', name:'Alternative R&B', kw:['alternative r&b','alt r&b','dark r&b','bedroom r&b','pluggnb'], e:[0,.65], desc:'Moody, atmospheric R&B'},
+  {id:'rnb', fam:'rnb', name:'R&B / soul', kw:['r&b','rnb','contemporary r&b','neo soul','soul','urban contemporary'], desc:'Smooth vocals and groove'},
+  {id:'dancepop', fam:'pop', name:'Dance pop', kw:['dance pop','electropop','synthpop','europop'], d:[.65,1], e:[.6,1], desc:'Upbeat pop built for the dance floor'},
+  {id:'indiepop', fam:'pop', name:'Indie / alt pop', kw:['indie pop','bedroom pop','alt pop','art pop','dream pop','indietronica'], desc:'Left-of-center pop'},
+  {id:'pop', fam:'pop', name:'Pop', kw:['pop','teen pop','post-teen pop'], desc:'Mainstream pop'},
+  {id:'indierock', fam:'rock', name:'Indie / alt rock', kw:['indie rock','alternative rock','modern rock','garage rock','post-punk','shoegaze','indie'], desc:'Guitar-driven, alternative'},
+  {id:'hardrock', fam:'rock', name:'Hard rock / metal / punk', kw:['metal','hard rock','punk','pop punk','emo','metalcore','grunge'], e:[.7,1], desc:'Loud, heavy guitars'},
+  {id:'rock', fam:'rock', name:'Rock', kw:['rock','classic rock','album rock','soft rock'], desc:'Rock that doesn’t fit a narrower style'},
+];
+const STYLE_BY = Object.fromEntries(STYLES.map(s => [s.id, s]));
+const FAMS = {dance:{name:'Electronic / dance', kw:['house','garage','techno','edm','electro','dance','disco','dubstep','drum and bass','dnb','jungle','trance','electronic','club','amapiano','bass']},
+  hiphop:{name:'Hip hop / rap', kw:['hip hop','rap','trap','drill','grime']},
+  latin:{name:'Latin', kw:['reggaeton','latin','urbano','dembow','bachata','salsa','corrido','mexican','cumbia','merengue','perreo','tropical']},
+  country:{name:'Country / folk', kw:['country','americana','red dirt','bluegrass','folk','singer-songwriter']},
+  rnb:{name:'R&B', kw:['r&b','rnb','soul']},
+  rock:{name:'Rock', kw:['rock','punk','metal','grunge','emo','shoegaze']},
+  pop:{name:'Pop', kw:['pop']}};
+const FAM_ORDER = ['latin','hiphop','dance','country','rnb','rock','pop'];
+// Which family a set of genres points to (Latin first so "latin trap" isn't counted as rap)
+function famOf(gs){
+  for (const f of FAM_ORDER) if (gs.some(g => FAMS[f].kw.some(k => g.includes(k)))) return f;
+  return null;
+}
+function rangeFit(x, r){ if (x == null || !r) return null; const [lo, hi] = r, w = Math.max(0.08, (hi - lo) / 2); return x >= lo && x <= hi ? 1 : Math.max(0, 1 - (x < lo ? lo - x : x - hi) / w); }
+function tempoFit(t, r){
+  if (t == null || !r) return null;
+  // Tempo detectors often hear half or double time
+  return Math.max(rangeFit(t, [r[0], r[1]]) ?? 0, (rangeFit(t * 2, [r[0], r[1]]) ?? 0) * 0.85, (rangeFit(t / 2, [r[0], r[1]]) ?? 0) * 0.85) * 1;
+}
+function soundFit(x, s){
+  if (!x) return null;
+  const parts = [[tempoFit(x.tempo, s.t), 1.6], [rangeFit(x.energy, s.e), 1], [rangeFit(x.danceability, s.d), 1], [rangeFit(x.acousticness, s.a), .8], [rangeFit(x.speechiness, s.s), .8], [rangeFit(x.valence, s.v), .7]].filter(p => p[0] != null);
+  if (!parts.length) return null;
+  return parts.reduce((t, p) => t + p[0] * p[1], 0) / parts.reduce((t, p) => t + p[1], 0);
+}
+function kwHit(gs, s){
+  let best = 0;
+  for (const g of gs) for (const k of s.kw){
+    if (g === k) best = Math.max(best, 1 + k.length / 40);
+    else if (new RegExp('(^|[ -])' + k.replace(/[.*+?^${}()|[\]\\&]/g, '\\$&') + '($|[ -])').test(g)) best = Math.max(best, 0.75 + k.length / 40);
+  }
+  return best;
+}
+function songGenres(it){ return itemGenres(it).map(g => String(g).toLowerCase()); }
+// Best-guess style for a song: {s:style, how:'genre'|'sound', why:'…'} or null
+function styleOf(it){
+  if (!it || it.type !== 'track') return null;
+  const gs = songGenres(it), x = it.id ? featOf(it.id) : null;
+  const hits = STYLES.map(s => [s, kwHit(gs, s)]).filter(p => p[1] > 0);
+  let cands, how;
+  if (hits.length){ cands = hits.map(([s, k]) => [s, k * 3 + (soundFit(x, s) ?? 0.5) * 1.2]); how = 'genre'; }
+  else {
+    const fam = famOf(gs);
+    if (!x && !fam) return null;
+    const pool = fam ? STYLES.filter(s => s.fam === fam) : STYLES.filter(s => s.t || s.e);
+    cands = pool.map(s => [s, (soundFit(x, s) ?? 0.4) + (fam ? 0.3 : 0)]);
+    how = 'sound';
+    if (!fam && Math.max(...cands.map(c => c[1])) < 0.85) return null;
+  }
+  cands.sort((a, b) => b[1] - a[1]);
+  const s = cands[0][0], why = [];
+  const g = gs.find(g => s.kw.some(k => g.includes(k))); if (g) why.push('Genre: ' + g);
+  if (x?.tempo) why.push(Math.round(x.tempo) + ' BPM');
+  if (x) why.push(...soundWords(x).filter(w => !/Fast|Slow/.test(w)).slice(0, 2).map(w => w.toLowerCase()));
+  return {s, how, why:why.join(' · '), fam:s.fam};
+}
+// How well a song fits one of your vibes, from 0 to 100
+function vibeMean(v){
+  const S = vibeSound(v);
+  if (S.hasLearned || S.hasTarget) return S.eff;
+  const fv = v.songs.map(s => featOf(s.id)).filter(Boolean); if (!fv.length) return null;
+  const m = {}; FEATS.forEach(f => { const xs = fv.map(x => x[f]).filter(x => x != null); if (xs.length) m[f] = xs.reduce((a, b) => a + b, 0) / xs.length; });
+  return m;
+}
+function vibeFit(v, it){
+  const others = v.songs.filter(s => s.k !== it.k && songKey(s) !== songKey(it));
+  const me = styleOf(it), gs = songGenres(it), x = it.id ? featOf(it.id) : null;
+  const parts = [], why = [];
+  if (others.length){
+    const sts = others.map(styleOf);
+    if (me){
+      const same = sts.filter(o => o && o.s.id === me.s.id).length, fam = sts.filter(o => o && o.fam === me.fam).length, known = sts.filter(Boolean).length;
+      if (known){ parts.push([same / known, 3]); parts.push([fam / known, 1.2]); if (same) why.push(`${same} song${same === 1 ? '' : 's'} here ${same === 1 ? 'is' : 'are'} ${me.s.name}`); }
+    }
+    const og = new Set(others.flatMap(songGenres));
+    if (gs.length && og.size){ const sh = gs.filter(g => og.has(g)).length / gs.length; parts.push([sh, 1]); }
+    const a = norm(firstArtist(it)), byA = others.filter(s => norm(firstArtist(s)) === a).length;
+    if (byA){ parts.push([Math.min(1, byA / others.length * 3), 1]); why.push(`${firstArtist(it)} is here`); }
+    else parts.push([0, 0.5]);
+  }
+  const m = vibeMean(v);
+  if (x && m){
+    let d = 0, k = 0; FEATS.forEach(f => { if (m[f] != null && fval(x, f) != null){ d += ((fval(x, f) - fval(m, f)) / 0.15) ** 2; k++; } });
+    if (k){ const sim = Math.exp(-(d / k) / 2); parts.push([sim, 2]); if (sim > 0.6) why.push('similar sound'); }
+  }
+  // The vibe's name can say what it is ("House", "Chill rap")
+  if (me){
+    const vn = norm(v.name);
+    const named = me.s.kw.some(k => vn.includes(k)) || norm(me.s.name).split(/[ /]+/).filter(w => w.length > 3).some(w => vn.includes(w));
+    const famNamed = FAMS[me.fam].kw.some(k => vn.includes(k));
+    if (named || famNamed){ parts.push([named ? 1 : 0.8, others.length ? 1 : 3]); if (!others.length || named) why.push(`name matches ${me.s.name.toLowerCase()}`); }
+  }
+  if (!parts.length) return null;
+  const pct = Math.round(parts.reduce((t, p) => t + p[0] * p[1], 0) / parts.reduce((t, p) => t + p[1], 0) * 100);
+  return {pct, why:why.slice(0, 2).join(' · ')};
+}
+function fitList(it){
+  return vibes().map(v => ({v, f:vibeFit(v, it)})).filter(o => o.f).sort((a, b) => b.f.pct - a.f.pct);
+}
+function makeVibe(name, parent, songs){
+  const v = {id:'v' + Date.now().toString(36) + rint(1e6).toString(36), name, color:VCOLORS[vibes().length % VCOLORS.length], parent:parent || null, songs:[], nope:[], summary:[]};
+  vibes().push(v); songs.forEach(s => { if (!inVibe(v, s)) v.songs.push(slimTrack(s)); });
+  LS.set('lists', lists); markDirty();
+  return v;
+}
+// Info popup: what style the song is and which of your vibes it fits
+function styleBox(it){
+  if (it.type !== 'track') return '';
+  const me = styleOf(it);
+  const fits = fitList(it).filter(o => o.f.pct >= 30).slice(0, 3);
+  const best = fits[0];
+  let out = `<div class="grp">Style</div>`;
+  out += me ? `<div class="stylebox"><b>${esc(me.s.name)}</b><span class="note">${esc(me.s.desc)}${me.why ? ' · ' + esc(me.why) : ''}${me.how === 'sound' ? ' · guessed from its sound' : ''}</span></div>`
+    : `<p class="note" style="margin:0">Not sure yet. Rotation needs this song’s genre or sound to tell.</p>`;
+  if (vibes().length){
+    out += `<div class="grp">Best fit in your vibes</div>`;
+    out += fits.length ? `<ul class="fitlist">${fits.map(({v, f}) => { const on = inVibe(v, it); return `<li><span class="vdot" style="background:${esc(v.color)}"></span><span class="fn"><b>${esc(vibePath(v))}</b>${f.why ? `<span class="note">${esc(f.why)}</span>` : ''}</span><span class="fp">${f.pct}%</span>
+      <button class="btn small ${on ? '' : 'primary'}" data-act="fit-add" data-id="${esc(v.id)}" data-k="${esc(it.k)}" aria-pressed="${on}">${on ? '✓ In it' : 'Add'}</button></li>`; }).join('')}</ul>`
+      : `<p class="note" style="margin:0">None of your vibes is a close match.</p>`;
+  }
+  if (me && !vibes().some(v => norm(v.name) === norm(me.s.name))){
+    const par = best && best.f.pct >= 30 && !best.v.parent && best.v.songs.some(s => styleOf(s)?.fam === me.fam) ? best.v : vibes().find(v => !v.parent && FAMS[me.fam].kw.some(k => norm(v.name).includes(k)));
+    out += `<div class="sh-row" style="margin-top:8px"><button class="btn small" data-act="style-vibe" data-k="${esc(it.k)}" data-s="${me.s.id}" data-p="${par ? esc(par.id) : ''}">+ Start a “${esc(me.s.name)}” vibe${par ? ' inside ' + esc(par.name) : ''}</button></div>`;
+  }
+  return out;
+}
+// Vibe page: split its songs into styles
+function styleSplitCard(v){
+  if (v.songs.length < 2) return '';
+  const groups = new Map();
+  v.songs.forEach(s => { const o = styleOf(s), id = o ? o.s.id : '?'; if (!groups.has(id)) groups.set(id, []); groups.get(id).push(s); });
+  const known = [...groups.entries()].filter(g => g[0] !== '?').sort((a, b) => b[1].length - a[1].length), unknown = groups.get('?') || [];
+  if (!known.length) return `<div class="vsound"><b>Styles in this vibe</b><p class="note" style="margin:4px 0 0">Working out each song’s style from its genre and sound…</p></div>`;
+  const kids = vibes().filter(x => x.parent === v.id);
+  const rows = known.map(([id, songs]) => {
+    const s = STYLE_BY[id], kid = kids.find(k => norm(k.name) === norm(s.name)), missing = kid ? songs.filter(x => !inVibe(kid, x)).length : songs.length;
+    return `<li><span class="fn"><b>${esc(s.name)}</b><span class="note">${songs.length} song${songs.length === 1 ? '' : 's'} · ${esc(songs.slice(0, 3).map(x => x.name).join(', '))}${songs.length > 3 ? '…' : ''}</span></span>
+      ${kid ? (missing ? `<button class="btn small" data-act="style-split" data-s="${id}">Add ${missing} to it</button>` : `<button class="btn small" data-act="v-open" data-id="${esc(kid.id)}">Open</button>`)
+        : known.length > 1 ? `<button class="btn small" data-act="style-split" data-s="${id}">Make a vibe</button>` : ''}</li>`;
+  }).join('');
+  return `<div class="vsound"><b>Styles in this vibe</b>
+    <p class="note" style="margin:4px 0 8px">${known.length > 1 ? 'Your songs split into these styles. Make any of them its own vibe inside ' + esc(v.name) + '. Songs stay here too.' : 'All the songs Rotation could place are one style so far.'}</p>
+    <ul class="fitlist">${rows}</ul>${unknown.length ? `<p class="note" style="margin:6px 0 0">Not sure yet: ${unknown.length} song${unknown.length === 1 ? '' : 's'}</p>` : ''}</div>`;
+}
 function coverageCard(){
   if (!FEAT){ featCache().then(() => { if (st.tab === 'vibes') render(); }); return ''; }
   const c = soundCoverage(), total = c.recco + c.preview + c.deezer + c.none;
@@ -2171,6 +2361,7 @@ function viewVibe(v){
     ${par ? `<p class="note" style="margin:4px 0 0">Inside ${esc(par.name)}</p>` : ''}
     ${vchips(v)}
     ${vibeSoundCard(v)}
+    ${styleSplitCard(v)}
     <div class="actions" style="margin:16px 0 10px">
       <button class="btn primary" data-act="v-add-songs">Add songs</button>
       <button class="btn" data-act="v-spotify" ${st.vsaving ? 'disabled' : ''}>${st.vsaving ? 'Saving…' : v.spotifyId ? 'Update on Spotify' : 'Save to Spotify'}</button>
@@ -2307,9 +2498,10 @@ function vibePickSheet(){
   return `<div class="scrim" data-act="close"></div>
   <div class="panel" role="dialog" aria-modal="true" aria-label="Add ${esc(it.name)} to vibes">
     <div class="sh-head">${art(it)}<div>${nameHtml(it)}<div class="sub">${esc(it.sub)}</div></div></div>
+    ${(() => { const me = styleOf(it); return me ? `<p class="note" style="margin:8px 0 0">Style: <b>${esc(me.s.name)}</b></p>` : ''; })()}
     <div class="grp">Add to vibes</div>
-    ${vibesTree().map(([v, d]) => { const on = inVibe(v, it); return `<button class="vtoggle" data-act="vpick-toggle" data-id="${esc(v.id)}" style="padding-left:${Math.min(d, 3) * 18}px">
-      <span class="vdot" style="background:${esc(v.color)}"></span><span class="name">${esc(v.name)}</span><span class="check ${on ? 'on' : ''}">${on ? '✓' : ''}</span></button>`; }).join('') || '<p class="muted">No vibes yet. Make your first one below.</p>'}
+    ${(() => { const F = new Map(fitList(it).map(o => [o.v.id, o.f.pct])), top = Math.max(0, ...F.values()); return vibesTree().map(([v, d]) => { const on = inVibe(v, it), p = F.get(v.id); return `<button class="vtoggle" data-act="vpick-toggle" data-id="${esc(v.id)}" style="padding-left:${Math.min(d, 3) * 18}px">
+      <span class="vdot" style="background:${esc(v.color)}"></span><span class="name">${esc(v.name)}${p != null && p >= 30 ? ` <span class="fitpct${p === top ? ' best' : ''}">${p === top ? 'Best fit · ' : ''}${p}%</span>` : ''}</span><span class="check ${on ? 'on' : ''}">${on ? '✓' : ''}</span></button>`; }).join(''); })() || '<p class="muted">No vibes yet. Make your first one below.</p>'}
     <div class="field" style="margin-top:14px"><input id="vpname" placeholder="New vibe name" maxlength="40" autocomplete="off" aria-label="New vibe name"><button class="btn" data-act="vpick-new">Create</button></div>
     <div class="sh-row"><button class="btn primary" data-act="close">${st.info ? 'Back' : 'Done'}</button></div>
   </div>`;
@@ -2372,6 +2564,7 @@ function infoSheet(){
     ${rankBox}
     ${stats}
     ${inV.length ? `<div class="grp">In your vibes</div><div class="vchips">${inV.map(v => `<button class="vchip vlink" data-act="info-vibe" data-id="${esc(v.id)}"><span class="vdot" style="background:${esc(v.color)};width:8px;height:8px;margin-right:5px"></span>${esc(v.name)}</button>`).join('')}</div>` : ''}
+    ${isT && it.id ? styleBox(it) : ''}
     ${x ? `<div class="grp">Sound</div>${soundWords(x).length ? `<div class="vchips">${soundWords(x).map(w => `<span class="vchip">${esc(w)}</span>`).join('')}${x.edited ? '<span class="vchip">Edited</span>' : ''}</div>` : ''}
       <button class="radarbtn" data-act="snd" data-k="${esc(it.k)}" aria-label="See the full sound breakdown">${radarSVG(x, null)}</button>` : ''}
     ${g.length ? `<div class="grp">Genres</div><div class="vchips">${g.slice(0, 6).map(x => `<span class="vchip">${esc(titleCase(x))}</span>`).join('')}</div>` : ''}
@@ -2885,6 +3078,16 @@ document.addEventListener('click', e => {
   else if (a === 'snd-reset'){ const it = itemOf(st.snd); if (it?.id){ delete soundEdits()[it.id]; LS.set('lists', lists); markDirty(); Object.keys(st.vsug).forEach(id => delete st.vsug[id]); } st.sndEdit = false; render(); toast('Reset to the original sound'); }
   else if (a === 'vpick'){ st.add = null; st.sheet = null; st.vpick = b.dataset.k; renderSheet(); }
   else if (a === 'vpick-back'){ st.vpick = null; renderSheet(); }
+  else if (a === 'fit-add'){ const v = vibeById(b.dataset.id), it = itemOf(b.dataset.k); if (v && it){ const on = !inVibe(v, it); setInVibe(v, it, on); toast(on ? `Added to ${v.name}` : `Removed from ${v.name}`); renderSheet(); if (st.tab === 'vibes') render(); } }
+  else if (a === 'style-vibe'){ const it = itemOf(b.dataset.k), s = STYLE_BY[b.dataset.s]; if (it && s){ const v = makeVibe(s.name, b.dataset.p || null, [it]); toast(`Made ${vibePath(v)}`); renderSheet(); if (st.tab === 'vibes') render(); } }
+  else if (a === 'style-split'){
+    const p = vibeById(st.vibeOpen), s = STYLE_BY[b.dataset.s]; if (!p || !s) return;
+    const songs = p.songs.filter(x => styleOf(x)?.s.id === s.id);
+    let kid = vibes().find(x => x.parent === p.id && norm(x.name) === norm(s.name));
+    if (kid){ songs.forEach(x => { if (!inVibe(kid, x)) kid.songs.push(slimTrack(x)); }); LS.set('lists', lists); markDirty(); }
+    else kid = makeVibe(s.name, p.id, songs);
+    toast(`${vibePath(kid)}: ${kid.songs.length} song${kid.songs.length === 1 ? '' : 's'}`); render();
+  }
   else if (a === 'vpick-toggle'){ const v = vibeById(b.dataset.id), it = itemOf(st.vpick); if (v && it){ setInVibe(v, it, !inVibe(v, it)); renderSheet(); if (st.tab === 'vibes') render(); } }
   else if (a === 'vpick-new'){ const name = ($('#vpname')?.value || '').trim(); if (!name){ toast('Type a name first.'); return; }
     const v = {id:'v' + Date.now().toString(36) + rint(1e6).toString(36), name, color:VCOLORS[vibes().length % VCOLORS.length], parent:null, songs:[], nope:[], summary:[]};
