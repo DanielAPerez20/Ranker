@@ -321,11 +321,24 @@ nav button[aria-current=page] svg{stroke:url(#navgrad)}
 .orow .name{flex:1 1 120px}
 .olab{display:flex;align-items:center;gap:6px}
 .olab .vsel{max-width:180px;margin:0}
+.panel[data-chat]{display:flex;flex-direction:column;height:min(86vh,760px);overflow:hidden !important}
+.chatlog{display:flex;flex-direction:column;gap:10px;flex:1;min-height:0;overflow-y:auto;margin:0 -4px 10px;padding:0 4px 4px}
+.chatlog>*{flex-shrink:0}
+.cb{max-width:88%;padding:10px 13px;border-radius:16px;font-size:15px;line-height:1.45}
+.cb.me{align-self:flex-end;background:var(--grad);color:#fff;border-bottom-right-radius:5px}
+.cb.bot{align-self:flex-start;background:var(--bg);border:1px solid var(--line);border-bottom-left-radius:5px}
+.cb.typing{display:flex;gap:4px;padding:14px}
+.cb.typing i{width:7px;height:7px;border-radius:50%;background:var(--muted);animation:eq 1s ease-in-out infinite}
+.cb.typing i:nth-child(2){animation-delay:-.3s}.cb.typing i:nth-child(3){animation-delay:-.6s}
+.chatin{margin:0}
+.chatin input{flex:1;min-width:0}
+.panel[data-chat] .chips{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.panel[data-chat] .chips .chip{text-align:left;height:auto;padding:8px 14px;line-height:1.35}
 </style>
 </head>
 <body>
 <header class="top">
-  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v48</small></span></span>
+  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v49</small></span></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button></span>
 </header>
 <main id="app"></main>
@@ -2096,6 +2109,7 @@ function renderSheet(){
 function drawSheet(){
   if (st.albumOpen && !st.sendK){ const el = SBUF; el.hidden = false; el.innerHTML = albumSheet(); return; }
   if (st.sendK){ const el = SBUF; el.hidden = false; el.innerHTML = sendSheet(); return; }
+  if (st.chat){ const el = SBUF; el.hidden = false; el.innerHTML = chatSheet(); setTimeout(chatScroll, 0); return; }
   if (st.vsnd){ const el = SBUF; el.hidden = false; el.innerHTML = vibeSoundSheet(); return; }
   if (st.vedit || st.vpick || st.snd){ const el = SBUF; el.hidden = false; el.innerHTML = st.vedit ? vibeEditSheet() : st.snd ? soundSheet() : vibePickSheet(); if (!el.innerHTML){ el.hidden = true; } return; }
   if (st.syncSheet){ const el = SBUF; el.hidden = false; el.innerHTML = `<div class="scrim" data-act="close"></div><div class="panel" role="dialog" aria-modal="true" aria-label="Saving">
@@ -2459,7 +2473,7 @@ function viewVibes(){
   return `<section class="wrap">
     <h1 class="page-title">Vibes</h1>
     <p class="lede">Group your songs by mood. A song can be in as many vibes as you like, and each vibe suggests more songs that fit.</p>
-    <div class="actions" style="margin-bottom:18px"><button class="btn primary" data-act="v-new">+ New vibe</button>${tree.length > 1 ? `<button class="btn" data-act="v-org" aria-pressed="${!!st.vorg}">${st.vorg ? 'Done organizing' : 'Organize'}</button>` : ''}</div>
+    <div class="actions" style="margin-bottom:18px"><button class="btn primary" data-act="v-new">+ New vibe</button><button class="btn" data-act="chat">💬 Vibe helper</button>${tree.length > 1 ? `<button class="btn" data-act="v-org" aria-pressed="${!!st.vorg}">${st.vorg ? 'Done organizing' : 'Organize'}</button>` : ''}</div>
     ${st.vorg && tree.length > 1 ? organizeView() : tree.length ? tree.map(([v, d]) => `<button class="vcard" data-act="v-open" data-id="${esc(v.id)}" style="margin-left:${Math.min(d, 3) * 22}px;width:calc(100% - ${Math.min(d, 3) * 22}px)">
         <span class="vdot" style="background:${esc(v.color)}"></span>
         <span><span class="name" style="display:block">${esc(v.name)}</span><span class="sub">${v.songs.length} song${v.songs.length === 1 ? '' : 's'}${v.spotifyId ? ' · on Spotify' : ''}</span>${vchips(v)}</span>
@@ -2658,6 +2672,82 @@ function soundSheet(){
     <div class="sh-row"><button class="btn primary" data-act="snd-save">Save</button>${reset}<button class="btn" data-act="snd-toggle">Cancel</button></div>
   </div>`;
 }
+/* ---------- vibe helper: a chat (Claude, through the vibe-chat function) that picks a vibe ---------- */
+function chatContext(it){
+  const lines = ['The user’s vibes (name › inside parent, song count, styles, example songs):'];
+  vibesTree().forEach(([v, d]) => {
+    const sty = new Map(); v.songs.forEach(x => { const o = styleOf(x); if (o) sty.set(o.s.name, (sty.get(o.s.name) || 0) + 1); });
+    const top = [...sty.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]).join(', ');
+    const ex = v.songs.slice(-8).map(x => `${x.name} – ${firstArtist(x)}`).join('; ');
+    const S = vibeSound(v), snd = (S.hasLearned || S.hasTarget) ? soundWords(S.eff).join(', ') : '';
+    lines.push(`${'  '.repeat(d)}- "${vibePath(v)}" (${v.songs.length} songs${top ? '; styles: ' + top : ''}${snd ? '; sound: ' + snd.toLowerCase() : ''})${ex ? ': ' + ex : ''}`);
+  });
+  if (!vibes().length) lines.push('(none yet)');
+  if (it){
+    const x = it.id ? featOf(it.id) : null, o = styleOf(it), f = feelOf(it), g = itemGenres(it);
+    lines.push('', `Song being sorted: "${it.name}" by ${it.sub || firstArtist(it)}`);
+    if (g.length) lines.push('Genres: ' + g.slice(0, 6).join(', '));
+    if (o) lines.push('Rotation’s style guess: ' + o.s.name);
+    if (x) lines.push(`Sound: ${x.tempo ? Math.round(x.tempo) + ' BPM, ' : ''}energy ${Math.round((x.energy ?? 0) * 100)}/100, mood ${Math.round((x.valence ?? 0) * 100)}/100 (0 dark, 100 happy), danceability ${Math.round((x.danceability ?? 0) * 100)}/100, acoustic ${Math.round((x.acousticness ?? 0) * 100)}/100${f ? ', feels ' + f.word.toLowerCase() : ''}`);
+    const inV = vibes().filter(v => inVibe(v, it)).map(v => vibePath(v));
+    if (inV.length) lines.push('Already in: ' + inV.join(', '));
+  }
+  return lines.join('\n');
+}
+function vibeByLooseName(n){
+  const k = norm(n).replace(/^"|"$/g, '');
+  return vibes().find(v => norm(vibePath(v)) === k) || vibes().find(v => norm(v.name) === k) || vibes().find(v => norm(vibePath(v)).endsWith(k));
+}
+function parseReply(text){
+  const out = {text, picks:[], make:null};
+  const m = text.match(/\n?\s*(VIBES|NEW):\s*(.+)\s*$/i);
+  if (!m) return out;
+  out.text = text.slice(0, m.index).trim();
+  if (m[1].toUpperCase() === 'VIBES') out.picks = m[2].split('|').map(x => vibeByLooseName(x.trim())).filter(Boolean);
+  else { const [name, par] = m[2].split('>').map(x => (x || '').trim().replace(/^"|"$/g, '')); if (name) out.make = {name, parent:par && norm(par) !== 'none' ? vibeByLooseName(par) : null}; }
+  return out;
+}
+const fmtChat = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+function chatSheet(){
+  const C = st.chat, it = C.song ? itemOf(C.song) : null;
+  const bubbles = C.msgs.map((m, i) => {
+    if (m.role === 'user') return `<div class="cb me">${fmtChat(m.content)}</div>`;
+    const r = parseReply(m.content);
+    const btns = r.picks.map(v => it ? `<button class="btn small ${inVibe(v, it) ? '' : 'primary'}" data-act="fit-add" data-id="${esc(v.id)}" data-k="${esc(it.k)}">${inVibe(v, it) ? '✓ In ' : 'Add to '}${esc(v.name)}</button>`
+        : `<button class="btn small" data-act="chat-open" data-id="${esc(v.id)}">Open ${esc(v.name)}</button>`).join('')
+      + (r.make && !vibeByLooseName(r.make.name) ? `<button class="btn small primary" data-act="chat-make" data-i="${i}">Make “${esc(r.make.name)}”${r.make.parent ? ' inside ' + esc(r.make.parent.name) : ''}${it ? ' + add it' : ''}</button>` : '');
+    return `<div class="cb bot">${fmtChat(r.text)}${btns ? `<div class="actions" style="margin-top:8px">${btns}</div>` : ''}</div>`;
+  }).join('');
+  const starters = it ? ['Where does this go?', 'It’s more chill than it sounds', 'Should this get its own vibe?']
+    : ['Bouncy garage beat, heavy wobbly bass, kind of dark', 'Slow melodic rap, sad but you can still vibe to it', 'Acoustic, storytelling, windows-down country'];
+  return `<div class="scrim" data-act="close"></div>
+  <div class="panel" data-chat="1" role="dialog" aria-modal="true" aria-label="Vibe helper">
+    <h2 style="font-size:24px;margin-bottom:4px">Vibe helper</h2>
+    <p class="note" style="margin:0 0 10px">${it ? `Asking about <b>${esc(it.name)}</b> · ${esc(it.sub || '')}` : 'Describe a song (the beat, the groove, how it feels) and I’ll tell you which vibe it fits.'}</p>
+    <div class="chatlog" id="chatlog">${bubbles || `<div class="chips">${starters.map(t => `<button class="chip" data-act="chat-start" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>`}
+      ${C.busy ? '<div class="cb bot typing"><i></i><i></i><i></i></div>' : ''}${C.err ? `<p class="err">${esc(C.err)}</p>` : ''}</div>
+    <form id="chatform" class="field chatin" autocomplete="off"><input id="chatq" placeholder="${it ? 'Ask or describe it…' : 'Describe the sound and feel…'}" maxlength="600" aria-label="Message"><button class="btn primary" ${C.busy ? 'disabled' : ''}>Send</button></form>
+  </div>`;
+}
+async function chatSend(text){
+  const C = st.chat; if (!C || C.busy || !text.trim()) return;
+  if (!CLOUD || !user){ C.err = 'Sign in to Rotation to use the vibe helper.'; renderSheet(); return; }
+  C.msgs.push({role:'user', content:text.trim()}); C.busy = true; C.err = ''; renderSheet(); chatScroll();
+  try{
+    const it = C.song ? itemOf(C.song) : null;
+    const {data, error} = await within(sb.functions.invoke('vibe-chat', {body:{messages:C.msgs, context:chatContext(it)}}), 40000);
+    if (error){
+      let msg = error.message || '';
+      try{ const b = await error.context?.json?.(); if (b?.error) msg = b.error; }catch{}
+      if (/not found|404|Failed to send/i.test(msg) && !/ANTHROPIC/.test(msg)) msg = 'The vibe helper isn’t set up yet. Deploy the vibe-chat function in Supabase.';
+      else if (/credit|billing|balance/i.test(msg)) msg = 'Your Anthropic account is out of credit. Add credit at console.anthropic.com.';
+      throw new Error(msg);
+    }
+    C.msgs.push({role:'assistant', content:String(data?.text || '…')});
+  }catch(e){ C.err = e.message || 'Couldn’t reach the vibe helper.'; C.msgs.pop(); C.retry = text; }
+  C.busy = false; if (st.chat === C){ renderSheet(); chatScroll(); }
+}
+function chatScroll(){ requestAnimationFrame(() => { const p = $('#chatlog'); if (p) p.scrollTop = p.scrollHeight; }); }
 function vibeEditSheet(){
   const e = st.vedit, v = e.id ? vibeById(e.id) : null;
   const parents = vibes().filter(p => !v || (p.id !== v.id && !isDescendant(p, v.id)));
@@ -2740,7 +2830,7 @@ function infoSheet(){
     <div class="actions" style="margin:14px 0 4px">
       ${it.url ? `<a class="btn primary small" href="${esc(it.url)}" target="_blank" rel="noopener">Play on Spotify</a>` : ''}
       ${it.id || it.type !== 'track' ? `<button class="btn small" data-act="info-rank" aria-expanded="${!!st.infoRank}">${t ? 'Ranked ' + t + ' · change' : 'Rank'}</button>` : ''}
-      ${isT && it.id ? '<button class="btn small" data-act="vpick" data-k="' + esc(it.k) + '">Add to vibe</button><button class="btn small" data-act="snd" data-k="' + esc(it.k) + '">Sound</button>' : ''}
+      ${isT ? '<button class="btn small" data-act="chat" data-k="' + esc(it.k) + '">💬 Which vibe?</button>' : ''}${isT && it.id ? '<button class="btn small" data-act="vpick" data-k="' + esc(it.k) + '">Add to vibe</button><button class="btn small" data-act="snd" data-k="' + esc(it.k) + '">Sound</button>' : ''}
       ${FRIENDS_ON && CLOUD ? `<button class="btn small" data-act="send" data-k="${esc(it.k)}">Send to a friend</button>` : ''}
       ${it.type === 'track' ? `<button class="btn small" data-act="open-album" data-k="${esc(it.k)}">Rank its album</button>` : it.type === 'album' ? `<button class="btn small primary" data-act="open-album" data-k="${esc(it.k)}">Rank its songs</button>` : ''}
     </div>
@@ -3220,6 +3310,15 @@ document.addEventListener('click', e => {
   }
   else if (a === 'close' && st.albumOpen && st.sendK){ st.sendK = null; renderSheet(); }
   else if (a === 'close' && st.albumOpen && st.info){ st.albumOpen = null; renderSheet(); }
+  else if (a === 'close' && st.chat){ st.chat = null; renderSheet(); }
+  else if (a === 'chat'){ st.chat = {msgs:[], song:b.dataset.k || null, busy:false, err:''}; renderSheet(); setTimeout(() => $('#chatq')?.focus(), 60); }
+  else if (a === 'chat-start'){ chatSend(b.dataset.t); }
+  else if (a === 'chat-open'){ st.chat = null; st.info = null; st.tab = 'vibes'; st.vibeOpen = b.dataset.id; LS.set('vibeOpen', st.vibeOpen); renderSheet(); render(); window.scrollTo(0, 0); }
+  else if (a === 'chat-make'){
+    const C = st.chat, r = parseReply(C?.msgs[+b.dataset.i]?.content || ''); if (!r.make) return;
+    const it = C.song ? itemOf(C.song) : null;
+    const v = makeVibe(r.make.name, r.make.parent?.id || null, it ? [it] : []); toast(`Made ${vibePath(v)}`); renderSheet(); if (st.tab === 'vibes') render();
+  }
   else if (a === 'close' && st.info && (st.snd || st.vpick || st.sendK)){ st.snd = null; st.vpick = null; st.sendK = null; st.sndEdit = false; renderSheet(); }
   else if (a === 'close'){ st.albumOpen = null; st.sendK = null; st.vsnd = null; st.syncSheet = false; st.sheet = null; st.vedit = null; st.vpick = null; st.snd = null; st.info = null; st.infoRank = false; renderSheet(); }
   else if (a === 'info'){ st.add = null; st.sheet = null; st.vpick = null; st.snd = null; st.info = b.dataset.k; st.infoRank = !!b.dataset.rank; infoBusy = ''; renderSheet(); }
@@ -3381,6 +3480,7 @@ document.addEventListener('input', e => {
 document.addEventListener('submit', async e => {
   if (e.target.id === 'fradd'){ e.preventDefault(); const inp = $('#frcode'); const code = inp?.value; if (!code) return;
     addFriend(code).then(() => { if ($('#frcode')) $('#frcode').value = ''; }).catch(err => toast(err.message)); return; }
+  if (e.target.id === 'chatform'){ e.preventDefault(); const q = $('#chatq'); const t = q?.value || ''; if (q) q.value = ''; chatSend(t); return; }
   if (e.target.id !== 'sform') return;
   e.preventDefault();
   const q = $('#q').value.trim(); st.q = q; if (!q) return;
