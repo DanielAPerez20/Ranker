@@ -314,11 +314,18 @@ nav button[aria-current=page] svg{stroke:url(#navgrad)}
 .art{box-shadow:0 4px 14px -8px rgba(40,10,60,.5)}
 #npbar{border-color:transparent;box-shadow:0 12px 34px -14px rgba(224,48,126,.55);background-image:linear-gradient(var(--glass),var(--glass)),var(--grad);background-origin:border-box;background-clip:padding-box,border-box;border:1.5px solid transparent}
 @media (prefers-reduced-motion:reduce){body::after,.eq i{animation:none}}
+.hint{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:10px 0 0;padding:10px 12px;border-radius:12px;background:var(--glass);border:1px dashed var(--accent);font-size:14px}
+.hint span{flex:1 1 200px}
+.olist{list-style:none;margin:0;padding:0}
+.orow{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.orow .name{flex:1 1 120px}
+.olab{display:flex;align-items:center;gap:6px}
+.olab .vsel{max-width:180px;margin:0}
 </style>
 </head>
 <body>
 <header class="top">
-  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v45</small></span></span>
+  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v46</small></span></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button></span>
 </header>
 <main id="app"></main>
@@ -2113,38 +2120,38 @@ function vchips(v){ return (v.summary || []).length ? `<div class="vchips">${v.s
 /* ---------- styles: sorting songs into narrower sub-genres by genre tags and sound ---------- */
 // t = tempo (BPM), e = energy, d = danceability, a = acoustic, s = rap/talking, v = mood (0 moody, 1 upbeat)
 const STYLES = [
-  {id:'ukg', fam:'dance', name:'UK garage / bassline', kw:['uk garage','bassline','speed garage','2-step','2 step','uk funky','garage house','future garage','breakbeat'], t:[128,142], e:[.6,1], d:[.65,1], desc:'Skippy, swung drums with heavy wobbly bass and chopped vocals'},
-  {id:'tech', fam:'dance', name:'Tech house', kw:['tech house','minimal tech house','minimal house'], t:[123,130], e:[.65,.95], d:[.72,1], s:[0,.15], desc:'Steady kick and a rolling groove, few vocals, made for the club'},
-  {id:'bassh', fam:'dance', name:'Bass house', kw:['bass house','g-house','g house','fidget house','future house','jackin house'], t:[124,130], e:[.8,1], d:[.6,1], desc:'Harder and grittier, built around a big bass drop'},
-  {id:'deep', fam:'dance', name:'Deep / melodic house', kw:['deep house','melodic house','progressive house','organic house','melodic techno','indie dance','lo-fi house'], t:[114,124], e:[.35,.72], a:[0,.4], desc:'Smooth, warm and moody, more chords and atmosphere'},
-  {id:'afro', fam:'dance', name:'Afro house', kw:['afro house','amapiano','afro tech','3-step','afro deep'], t:[110,124], e:[.5,.85], d:[.7,1], desc:'Percussion-heavy, hypnotic and tribal'},
-  {id:'disco', fam:'dance', name:'Disco / funky house', kw:['nu disco','nu-disco','disco house','french house','funky house','filter house','italo disco','disco'], t:[112,126], d:[.72,1], v:[.55,1], desc:'Groovy basslines, disco samples, feel-good'},
-  {id:'techno', fam:'dance', name:'Techno', kw:['techno','hard techno','industrial techno','acid techno','hardgroove'], t:[128,155], e:[.7,1], v:[0,.4], s:[0,.1], desc:'Driving, dark and repetitive'},
-  {id:'dnb', fam:'dance', name:'Drum & bass', kw:['drum and bass','drum & bass','dnb','jungle','liquid funk','neurofunk'], t:[160,180], e:[.7,1], desc:'Fast breakbeats and deep rolling bass'},
-  {id:'dub', fam:'dance', name:'Dubstep / bass music', kw:['dubstep','riddim','brostep','bass music','trap edm'], t:[135,152], e:[.8,1], desc:'Half-time beats and heavy, aggressive bass'},
-  {id:'edm', fam:'dance', name:'Big-room / festival EDM', kw:['edm','big room','electro house','progressive electro house','festival','trance','hardstyle','dance pop edm'], t:[124,132], e:[.8,1], v:[.4,1], desc:'Big builds and drops, festival energy'},
-  {id:'house', fam:'dance', name:'Classic house', kw:['house','chicago house','vocal house','soulful house','piano house','classic house'], t:[118,128], d:[.7,1], desc:'Four-on-the-floor groove with soulful vocals or piano'},
-  {id:'trap', fam:'hiphop', name:'Trap / hype rap', kw:['trap','rage','plugg','atl hip hop','southern hip hop','dirty south','crunk','memphis rap'], e:[.62,1], s:[.08,1], desc:'Booming 808s and hi-hats, high energy'},
-  {id:'chillrap', fam:'hiphop', name:'Chill / melodic rap', kw:['melodic rap','cloud rap','alternative hip hop','emo rap','lo-fi hip hop','chill rap','conscious hip hop','jazz rap'], e:[0,.62], desc:'Laid-back, melodic or moody rap'},
-  {id:'drill', fam:'hiphop', name:'Drill', kw:['drill','uk drill','ny drill','brooklyn drill','chicago drill','bronx drill'], t:[136,148], s:[.15,1], desc:'Sliding 808s and dark, choppy drums'},
-  {id:'boombap', fam:'hiphop', name:'Boom bap / classic rap', kw:['boom bap','east coast hip hop','old school hip hop','golden age hip hop','hardcore hip hop','west coast hip hop','g-funk'], t:[84,100], desc:'Sampled loops and hard-hitting classic drums'},
-  {id:'rap', fam:'hiphop', name:'Rap', kw:['hip hop','rap','pop rap','grime'], s:[.1,1], desc:'Rap that doesn’t fit a narrower style'},
-  {id:'reggaeton', fam:'latin', name:'Reggaeton', kw:['reggaeton','perreo','urbano latino','dembow','reggaeton flow'], t:[85,105], d:[.7,1], desc:'Dembow rhythm, made to dance'},
-  {id:'latintrap', fam:'latin', name:'Latin trap', kw:['latin trap','trap latino'], desc:'Trap beats with Spanish-language rap'},
-  {id:'tropical', fam:'latin', name:'Salsa / bachata / tropical', kw:['salsa','bachata','merengue','cumbia','tropical','timba'], a:[.15,1], desc:'Live percussion and partner-dance rhythms'},
-  {id:'mexican', fam:'latin', name:'Regional Mexican / corridos', kw:['corrido','corridos tumbados','regional mexican','banda','norteno','sierreno','mariachi'], desc:'Guitars, brass and storytelling'},
-  {id:'latinpop', fam:'latin', name:'Latin pop', kw:['latin pop','latin'], desc:'Spanish-language pop'},
-  {id:'reddirt', fam:'country', name:'Red dirt / Americana', kw:['red dirt','americana','alt country','alternative country','outlaw country','texas country','country rock','folk rock','heartland rock'], a:[.2,1], desc:'Raw, acoustic-leaning storytelling'},
-  {id:'countrypop', fam:'country', name:'Modern country', kw:['contemporary country','country pop','modern country','country road','country','bro country'], desc:'Polished radio country'},
-  {id:'folk', fam:'country', name:'Folk / singer-songwriter', kw:['folk','indie folk','singer-songwriter','acoustic','stomp and holler','bluegrass'], a:[.45,1], e:[0,.6], desc:'Acoustic and intimate'},
-  {id:'altrnb', fam:'rnb', name:'Alternative R&B', kw:['alternative r&b','alt r&b','dark r&b','bedroom r&b','pluggnb'], e:[0,.65], desc:'Moody, atmospheric R&B'},
-  {id:'rnb', fam:'rnb', name:'R&B / soul', kw:['r&b','rnb','contemporary r&b','neo soul','soul','urban contemporary'], desc:'Smooth vocals and groove'},
-  {id:'dancepop', fam:'pop', name:'Dance pop', kw:['dance pop','electropop','synthpop','europop'], d:[.65,1], e:[.6,1], desc:'Upbeat pop built for the dance floor'},
-  {id:'indiepop', fam:'pop', name:'Indie / alt pop', kw:['indie pop','bedroom pop','alt pop','art pop','dream pop','indietronica'], desc:'Left-of-center pop'},
-  {id:'pop', fam:'pop', name:'Pop', kw:['pop','teen pop','post-teen pop'], desc:'Mainstream pop'},
-  {id:'indierock', fam:'rock', name:'Indie / alt rock', kw:['indie rock','alternative rock','modern rock','garage rock','post-punk','shoegaze','indie'], desc:'Guitar-driven, alternative'},
-  {id:'hardrock', fam:'rock', name:'Hard rock / metal / punk', kw:['metal','hard rock','punk','pop punk','emo','metalcore','grunge'], e:[.7,1], desc:'Loud, heavy guitars'},
-  {id:'rock', fam:'rock', name:'Rock', kw:['rock','classic rock','album rock','soft rock'], desc:'Rock that doesn’t fit a narrower style'},
+  {id:'ukg', fam:'dance', par:'House', name:'UK garage / bassline', kw:['uk garage','bassline','speed garage','2-step','2 step','uk funky','garage house','future garage','breakbeat'], t:[128,142], e:[.6,1], d:[.65,1], desc:'Skippy, swung drums with heavy wobbly bass and chopped vocals'},
+  {id:'tech', fam:'dance', par:'House', name:'Tech house', kw:['tech house','minimal tech house','minimal house'], t:[123,130], e:[.65,.95], d:[.72,1], s:[0,.15], desc:'Steady kick and a rolling groove, few vocals, made for the club'},
+  {id:'bassh', fam:'dance', par:'House', name:'Bass house', kw:['bass house','g-house','g house','fidget house','future house','jackin house'], t:[124,130], e:[.8,1], d:[.6,1], desc:'Harder and grittier, built around a big bass drop'},
+  {id:'deep', fam:'dance', par:'House', name:'Deep / melodic house', kw:['deep house','melodic house','progressive house','organic house','melodic techno','indie dance','lo-fi house'], t:[114,124], e:[.35,.72], a:[0,.4], desc:'Smooth, warm and moody, more chords and atmosphere'},
+  {id:'afro', fam:'dance', par:'House', name:'Afro house', kw:['afro house','amapiano','afro tech','3-step','afro deep'], t:[110,124], e:[.5,.85], d:[.7,1], desc:'Percussion-heavy, hypnotic and tribal'},
+  {id:'disco', fam:'dance', par:'House', name:'Disco / funky house', kw:['nu disco','nu-disco','disco house','french house','funky house','filter house','italo disco','disco'], t:[112,126], d:[.72,1], v:[.55,1], desc:'Groovy basslines, disco samples, feel-good'},
+  {id:'techno', fam:'dance', par:'Electronic', name:'Techno', kw:['techno','hard techno','industrial techno','acid techno','hardgroove'], t:[128,155], e:[.7,1], v:[0,.4], s:[0,.1], desc:'Driving, dark and repetitive'},
+  {id:'dnb', fam:'dance', par:'Electronic', name:'Drum & bass', kw:['drum and bass','drum & bass','dnb','jungle','liquid funk','neurofunk'], t:[160,180], e:[.7,1], desc:'Fast breakbeats and deep rolling bass'},
+  {id:'dub', fam:'dance', par:'Electronic', name:'Dubstep / bass music', kw:['dubstep','riddim','brostep','bass music','trap edm'], t:[135,152], e:[.8,1], desc:'Half-time beats and heavy, aggressive bass'},
+  {id:'edm', fam:'dance', par:'Electronic', name:'Big-room / festival EDM', kw:['edm','big room','electro house','progressive electro house','festival','trance','hardstyle','dance pop edm'], t:[124,132], e:[.8,1], v:[.4,1], desc:'Big builds and drops, festival energy'},
+  {id:'house', fam:'dance', par:'House', name:'Classic house', kw:['house','chicago house','vocal house','soulful house','piano house','classic house'], t:[118,128], d:[.7,1], desc:'Four-on-the-floor groove with soulful vocals or piano'},
+  {id:'trap', fam:'hiphop', par:'Rap', name:'Trap / hype rap', kw:['trap','rage','plugg','atl hip hop','southern hip hop','dirty south','crunk','memphis rap'], e:[.62,1], s:[.08,1], desc:'Booming 808s and hi-hats, high energy'},
+  {id:'chillrap', fam:'hiphop', par:'Rap', name:'Chill / melodic rap', kw:['melodic rap','cloud rap','alternative hip hop','emo rap','lo-fi hip hop','chill rap','conscious hip hop','jazz rap'], e:[0,.62], desc:'Laid-back, melodic or moody rap'},
+  {id:'drill', fam:'hiphop', par:'Rap', name:'Drill', kw:['drill','uk drill','ny drill','brooklyn drill','chicago drill','bronx drill'], t:[136,148], s:[.15,1], desc:'Sliding 808s and dark, choppy drums'},
+  {id:'boombap', fam:'hiphop', par:'Rap', name:'Boom bap / classic rap', kw:['boom bap','east coast hip hop','old school hip hop','golden age hip hop','hardcore hip hop','west coast hip hop','g-funk'], t:[84,100], desc:'Sampled loops and hard-hitting classic drums'},
+  {id:'rap', fam:'hiphop', par:'Rap', name:'Rap', kw:['hip hop','rap','pop rap','grime'], s:[.1,1], desc:'Rap that doesn’t fit a narrower style'},
+  {id:'reggaeton', fam:'latin', par:'Latin', name:'Reggaeton', kw:['reggaeton','perreo','urbano latino','dembow','reggaeton flow'], t:[85,105], d:[.7,1], desc:'Dembow rhythm, made to dance'},
+  {id:'latintrap', fam:'latin', par:'Latin', name:'Latin trap', kw:['latin trap','trap latino'], desc:'Trap beats with Spanish-language rap'},
+  {id:'tropical', fam:'latin', par:'Latin', name:'Salsa / bachata / tropical', kw:['salsa','bachata','merengue','cumbia','tropical','timba'], a:[.15,1], desc:'Live percussion and partner-dance rhythms'},
+  {id:'mexican', fam:'latin', par:'Latin', name:'Regional Mexican / corridos', kw:['corrido','corridos tumbados','regional mexican','banda','norteno','sierreno','mariachi'], desc:'Guitars, brass and storytelling'},
+  {id:'latinpop', fam:'latin', par:'Latin', name:'Latin pop', kw:['latin pop','latin'], desc:'Spanish-language pop'},
+  {id:'reddirt', fam:'country', par:'Country', name:'Red dirt / Americana', kw:['red dirt','americana','alt country','alternative country','outlaw country','texas country','country rock','folk rock','heartland rock'], a:[.2,1], desc:'Raw, acoustic-leaning storytelling'},
+  {id:'countrypop', fam:'country', par:'Country', name:'Modern country', kw:['contemporary country','country pop','modern country','country road','country','bro country'], desc:'Polished radio country'},
+  {id:'folk', fam:'country', par:'Country', name:'Folk / singer-songwriter', kw:['folk','indie folk','singer-songwriter','acoustic','stomp and holler','bluegrass'], a:[.45,1], e:[0,.6], desc:'Acoustic and intimate'},
+  {id:'altrnb', fam:'rnb', par:'R&B', name:'Alternative R&B', kw:['alternative r&b','alt r&b','dark r&b','bedroom r&b','pluggnb'], e:[0,.65], desc:'Moody, atmospheric R&B'},
+  {id:'rnb', fam:'rnb', par:'R&B', name:'R&B / soul', kw:['r&b','rnb','contemporary r&b','neo soul','soul','urban contemporary'], desc:'Smooth vocals and groove'},
+  {id:'dancepop', fam:'pop', par:'Pop', name:'Dance pop', kw:['dance pop','electropop','synthpop','europop'], d:[.65,1], e:[.6,1], desc:'Upbeat pop built for the dance floor'},
+  {id:'indiepop', fam:'pop', par:'Pop', name:'Indie / alt pop', kw:['indie pop','bedroom pop','alt pop','art pop','dream pop','indietronica'], desc:'Left-of-center pop'},
+  {id:'pop', fam:'pop', par:'Pop', name:'Pop', kw:['pop','teen pop','post-teen pop'], desc:'Mainstream pop'},
+  {id:'indierock', fam:'rock', par:'Rock', name:'Indie / alt rock', kw:['indie rock','alternative rock','modern rock','garage rock','post-punk','shoegaze','indie'], desc:'Guitar-driven, alternative'},
+  {id:'hardrock', fam:'rock', par:'Rock', name:'Hard rock / metal / punk', kw:['metal','hard rock','punk','pop punk','emo','metalcore','grunge'], e:[.7,1], desc:'Loud, heavy guitars'},
+  {id:'rock', fam:'rock', par:'Rock', name:'Rock', kw:['rock','classic rock','album rock','soft rock'], desc:'Rock that doesn’t fit a narrower style'},
 ];
 const STYLE_BY = Object.fromEntries(STYLES.map(s => [s.id, s]));
 const FAMS = {dance:{name:'Electronic / dance', kw:['house','garage','techno','edm','electro','dance','disco','dubstep','drum and bass','dnb','jungle','trance','electronic','club','amapiano','bass']},
@@ -2291,6 +2298,83 @@ function styleSplitCard(v){
     <p class="note" style="margin:4px 0 8px">${known.length > 1 ? 'Your songs split into these styles. Make any of them its own vibe inside ' + esc(v.name) + '. Songs stay here too.' : 'All the songs Rotation could place are one style so far.'}</p>
     <ul class="fitlist">${rows}</ul>${unknown.length ? `<p class="note" style="margin:6px 0 0">Not sure yet: ${unknown.length} song${unknown.length === 1 ? '' : 's'}</p>` : ''}</div>`;
 }
+
+/* ---------- organizing vibes: which vibe goes inside which ---------- */
+// What style a vibe is about, from its name first, then from its songs
+function guessStyle(name, songs){
+  const n = norm(name);
+  if (n){
+    let best = null, bl = 0;
+    for (const st2 of STYLES){
+      for (const k of [norm(st2.name), ...st2.kw]){ if (k.length > 2 && (n === k || n.includes(k) || (k.includes(n) && n.length > 3)) && k.length > bl){ best = st2; bl = k.length; } }
+    }
+    if (best) return best;
+  }
+  if (songs && songs.length){
+    const c = new Map(); songs.forEach(x => { const o = styleOf(x); if (o) c.set(o.s.id, (c.get(o.s.id) || 0) + 1); });
+    const top = [...c.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (top && top[1] >= Math.max(1, songs.length * 0.5)) return STYLE_BY[top[0]];
+  }
+  return null;
+}
+const PARENTS = [...new Set(STYLES.map(x => x.par))];
+const isGroupName = name => PARENTS.find(g => norm(g) === norm(name)) || null;
+// An existing vibe that works as the group (e.g. your "House" vibe)
+function groupVibe(group, exceptId){
+  const g = norm(group);
+  return vibes().find(v => v.id !== exceptId && !(exceptId && isDescendant(v, exceptId)) && (norm(v.name) === g || ['music','songs','vibes','mix','playlist'].some(w => norm(v.name) === g + ' ' + w)));
+}
+// Suggestion for the new/edit vibe popup
+function parentHint(e){
+  const v = e.id ? vibeById(e.id) : null, name = e.name || '';
+  const out = {};
+  const grp = isGroupName(name);
+  if (grp){
+    // Naming a group: offer to pull matching vibes inside it
+    out.kids = vibes().filter(x => x.id !== e.id && !x.parent && !isGroupName(x.name) && guessStyle(x.name, x.songs)?.par === grp);
+    return out;
+  }
+  const g = guessStyle(name, v?.songs);
+  if (!g || norm(name) === norm(g.par)) return out;
+  out.style = g;
+  const gv = groupVibe(g.par, e.id);
+  if (gv){ if (e.parent !== gv.id) out.useParent = gv; }
+  else if (!e.parent) out.makeParent = g.par;
+  return out;
+}
+function parentHintHtml(e){
+  const h = parentHint(e);
+  if (h.kids?.length) return `<label class="hint"><input type="checkbox" id="vadopt" ${e.adopt !== false ? 'checked' : ''}> <span>Also move <b>${esc(h.kids.map(x => x.name).join(', '))}</b> inside it</span></label>`;
+  if (h.useParent) return `<div class="hint"><span>${esc(h.style.name)} usually goes inside ${esc(h.style.par)}. Put it inside your <b>${esc(h.useParent.name)}</b> vibe?</span><button class="btn small" data-act="v-usepar" data-id="${esc(h.useParent.id)}">Put it inside</button></div>`;
+  if (h.makeParent) return `<div class="hint"><span>${esc(h.style.name)} usually goes inside ${esc(h.makeParent)}, and you don’t have a <b>${esc(h.makeParent)}</b> vibe yet. Make one and put this inside it?</span>
+    <button class="btn small ${e.newParent ? 'primary' : ''}" data-act="v-mkpar" data-g="${esc(h.makeParent)}" aria-pressed="${!!e.newParent}">${e.newParent ? '✓ Will make ' + esc(h.makeParent) : 'Yes, make ' + esc(h.makeParent)}</button></div>`;
+  return '';
+}
+// Suggestions for the whole list: vibes that belong inside another
+function tidySuggestions(){
+  const out = [];
+  vibes().forEach(v => {
+    if (v.parent || isGroupName(v.name)) return;
+    const g = guessStyle(v.name, v.songs); if (!g) return;
+    const gv = groupVibe(g.par, v.id); if (gv && gv.id !== v.id) out.push({v, to:gv, label:g.par});
+  });
+  const byGroup = new Map();
+  vibes().forEach(v => { if (v.parent || isGroupName(v.name)) return; const g = guessStyle(v.name, v.songs); if (g && !groupVibe(g.par, v.id)){ if (!byGroup.has(g.par)) byGroup.set(g.par, []); byGroup.get(g.par).push(v); } });
+  byGroup.forEach((vs, grp) => { if (vs.length >= 2) out.push({make:grp, vs}); });
+  return out;
+}
+function organizeView(){
+  const tree = vibesTree(), tips = tidySuggestions();
+  const rows = tree.map(([v, d]) => {
+    const opts = vibes().filter(p => p.id !== v.id && !isDescendant(p, v.id));
+    return `<li class="orow" style="padding-left:${Math.min(d, 3) * 18}px"><span class="vdot" style="background:${esc(v.color)}"></span><span class="name">${esc(v.name)}</span>
+      <label class="olab"><span class="note" style="margin:0">Inside</span><select class="vsel vparsel" data-id="${esc(v.id)}" aria-label="Put ${esc(v.name)} inside"><option value="">Nothing (top level)</option>${opts.map(p => `<option value="${esc(p.id)}" ${v.parent === p.id ? 'selected' : ''}>${esc(vibePath(p))}</option>`).join('')}</select></label></li>`;
+  }).join('');
+  const tipHtml = tips.length ? `<div class="vsound" style="margin:0 0 14px"><b>Suggestions</b><ul class="fitlist" style="margin-top:8px">${tips.map((t, i) => t.make
+      ? `<li><span class="fn"><b>Make a “${esc(t.make)}” vibe</b><span class="note">and put ${esc(t.vs.map(x => x.name).join(', '))} inside it</span></span><button class="btn small primary" data-act="v-tidy" data-i="${i}">Do it</button></li>`
+      : `<li><span class="fn"><b>Put ${esc(t.v.name)} inside ${esc(t.to.name)}</b><span class="note">It sounds like ${esc(t.label.toLowerCase())}</span></span><button class="btn small primary" data-act="v-tidy" data-i="${i}">Do it</button></li>`).join('')}</ul></div>` : '';
+  return `${tipHtml}<p class="note">Pick what each vibe sits inside. Songs don’t change.</p><ul class="olist">${rows}</ul>`;
+}
 function coverageCard(){
   if (!FEAT){ featCache().then(() => { if (st.tab === 'vibes') render(); }); return ''; }
   const c = soundCoverage(), total = c.recco + c.preview + c.deezer + c.none;
@@ -2313,8 +2397,8 @@ function viewVibes(){
   return `<section class="wrap">
     <h1 class="page-title">Vibes</h1>
     <p class="lede">Group your songs by mood. A song can be in as many vibes as you like, and each vibe suggests more songs that fit.</p>
-    <div class="actions" style="margin-bottom:18px"><button class="btn primary" data-act="v-new">+ New vibe</button></div>
-    ${tree.length ? tree.map(([v, d]) => `<button class="vcard" data-act="v-open" data-id="${esc(v.id)}" style="margin-left:${Math.min(d, 3) * 22}px;width:calc(100% - ${Math.min(d, 3) * 22}px)">
+    <div class="actions" style="margin-bottom:18px"><button class="btn primary" data-act="v-new">+ New vibe</button>${tree.length > 1 ? `<button class="btn" data-act="v-org" aria-pressed="${!!st.vorg}">${st.vorg ? 'Done organizing' : 'Organize'}</button>` : ''}</div>
+    ${st.vorg && tree.length > 1 ? organizeView() : tree.length ? tree.map(([v, d]) => `<button class="vcard" data-act="v-open" data-id="${esc(v.id)}" style="margin-left:${Math.min(d, 3) * 22}px;width:calc(100% - ${Math.min(d, 3) * 22}px)">
         <span class="vdot" style="background:${esc(v.color)}"></span>
         <span><span class="name" style="display:block">${esc(v.name)}</span><span class="sub">${v.songs.length} song${v.songs.length === 1 ? '' : 's'}${v.spotifyId ? ' · on Spotify' : ''}</span>${vchips(v)}</span>
         <span class="chev" aria-hidden="true">›</span></button>`).join('')
@@ -2520,10 +2604,11 @@ function vibeEditSheet(){
     <h2 style="font-size:24px;margin-bottom:12px">${v ? 'Edit vibe' : 'New vibe'}</h2>
     <div class="grp">Name</div>
     <input id="vname" class="addq" value="${esc(e.name)}" placeholder="e.g. Chill rap" maxlength="40" autocomplete="off">
+    ${parentHintHtml(e)}
     <div class="grp">Color</div>
     <div class="swatches">${VCOLORS.map(c => `<button class="sw" style="background:${c}" data-act="v-color" data-c="${c}" aria-pressed="${e.color === c}" aria-label="Color"></button>`).join('')}</div>
     <div class="grp">Inside another vibe (optional)</div>
-    <select id="vparent" class="vsel"><option value="">None</option>${parents.map(p => `<option value="${esc(p.id)}" ${e.parent === p.id ? 'selected' : ''}>${esc(vibePath(p))}</option>`).join('')}</select>
+    <select id="vparent" class="vsel"><option value="">${e.newParent ? 'New: ' + esc(e.newParent) : 'None'}</option>${parents.map(p => `<option value="${esc(p.id)}" ${e.parent === p.id ? 'selected' : ''}>${esc(vibePath(p))}</option>`).join('')}</select>
     <div class="sh-row"><button class="btn primary" data-act="v-save">${v ? 'Save' : 'Create vibe'}</button><button class="btn" data-act="close">Cancel</button></div>
     ${v ? `<div class="sh-row" style="margin-top:18px">${v.spotifyId ? '<button class="btn" data-act="v-unlink">Make a new Spotify playlist next time</button>' : ''}
       <button class="btn" data-act="v-del" style="color:var(--err)">${e.confirmDel ? 'Tap again to delete' : 'Delete vibe'}</button></div>` : ''}
@@ -3129,14 +3214,28 @@ document.addEventListener('click', e => {
   else if (a === 'vpick-new'){ const name = ($('#vpname')?.value || '').trim(); if (!name){ toast('Type a name first.'); return; }
     const v = {id:'v' + Date.now().toString(36) + rint(1e6).toString(36), name, color:VCOLORS[vibes().length % VCOLORS.length], parent:null, songs:[], nope:[], summary:[]};
     vibes().push(v); const it = itemOf(st.vpick); if (it) setInVibe(v, it, true); else { LS.set('lists', lists); markDirty(); } renderSheet(); toast(`Made ${name}`); }
+  else if (a === 'v-org'){ st.vorg = !st.vorg; render(); }
+  else if (a === 'v-usepar'){ st.vedit.name = $('#vname')?.value ?? st.vedit.name; st.vedit.parent = b.dataset.id; st.vedit.newParent = null; renderSheet(); }
+  else if (a === 'v-mkpar'){ st.vedit.name = $('#vname')?.value ?? st.vedit.name; st.vedit.newParent = st.vedit.newParent ? null : b.dataset.g; if (st.vedit.newParent) st.vedit.parent = ''; renderSheet(); }
+  else if (a === 'v-tidy'){
+    const t = tidySuggestions()[+b.dataset.i]; if (!t) return;
+    if (t.make){ const g = makeVibe(t.make, null, []); t.vs.forEach(x => x.parent = g.id); toast(`Made ${t.make} with ${t.vs.length} vibes inside`); }
+    else { t.v.parent = t.to.id; toast(`${t.v.name} is now inside ${t.to.name}`); }
+    LS.set('lists', lists); markDirty(); render();
+  }
   else if (a === 'v-new'){ st.vedit = {id:null, name:'', color:VCOLORS[vibes().length % VCOLORS.length], parent:''}; renderSheet(); setTimeout(() => $('#vname')?.focus(), 50); }
   else if (a === 'v-edit'){ const v = vibeById(st.vibeOpen); if (v){ st.vedit = {id:v.id, name:v.name, color:v.color, parent:v.parent || ''}; renderSheet(); } }
   else if (a === 'v-color'){ st.vedit.name = $('#vname')?.value ?? st.vedit.name; st.vedit.parent = $('#vparent')?.value ?? st.vedit.parent; st.vedit.color = b.dataset.c; renderSheet(); }
   else if (a === 'v-save'){
-    const e = st.vedit, name = ($('#vname')?.value || '').trim(), parent = $('#vparent')?.value || null;
+    const e = st.vedit, name = ($('#vname')?.value || '').trim();
+    let parent = $('#vparent')?.value || null;
     if (!name){ toast('Give your vibe a name.'); return; }
+    e.name = name;
+    const h = parentHint(e), adopt = $('#vadopt')?.checked;
+    if (!parent && e.newParent){ const gv = groupVibe(e.newParent, e.id) || makeVibe(e.newParent, null, []); parent = gv.id; }
     if (e.id){ const v = vibeById(e.id); Object.assign(v, {name, color:e.color, parent}); }
     else { const v = {id:'v' + Date.now().toString(36) + rint(1e6).toString(36), name, color:e.color, parent, songs:[], nope:[], summary:[]}; vibes().push(v); st.vibeOpen = v.id; LS.set('vibeOpen', v.id); st.vtab = 'songs'; }
+    if (adopt && h.kids?.length){ const me = e.id ? vibeById(e.id) : vibes()[vibes().length - 1]; h.kids.forEach(x => { if (x.id !== me.id) x.parent = me.id; }); toast(`Moved ${h.kids.length} vibe${h.kids.length === 1 ? '' : 's'} inside ${name}`); }
     LS.set('lists', lists); markDirty(); st.vedit = null; render(); window.scrollTo(0, 0);
   }
   else if (a === 'v-del'){
@@ -3205,6 +3304,7 @@ document.addEventListener('input', e => {
   if (e.target.id === 'frq'){ FR.q = e.target.value; frSearch(); return; }
   if (e.target.id === 'libq'){ st.libQ = e.target.value; st.libShow = 100; const pos = e.target.selectionStart; render(); const el = $('#libq'); if (el){ el.focus(); try{ el.setSelectionRange(pos, pos); }catch{} } return; }
   if (e.target.id?.startsWith('sl-')){ e.target.dataset.touched = '1'; const k = e.target.dataset.k, v = Number(e.target.value); const out = $('#slv-' + k); if (out) out.textContent = (e.target.dataset.band ? bandOf(k, v) + ' \u00b7 ' : '') + (k === 'tempo' ? Math.round(v) + ' BPM' : Math.round(v * 100)); return; }
+  if (e.target.id === 'vname' && st.vedit){ st.vedit.name = e.target.value; clearTimeout(st.vnameT); st.vnameT = setTimeout(() => { if (st.vedit){ st.vedit.parent = $('#vparent')?.value ?? st.vedit.parent; renderSheet(); } }, 250); return; }
   if (e.target.id === 'addq' && st.add){ st.add.q = e.target.value; addSearch(); }
 });
 document.addEventListener('submit', async e => {
@@ -3222,6 +3322,8 @@ document.addEventListener('submit', async e => {
   render();
 });
 document.addEventListener('change', async e => {
+  if (e.target.classList?.contains('vparsel')){ const v = vibeById(e.target.dataset.id); if (v){ v.parent = e.target.value || null; LS.set('lists', lists); markDirty(); render(); toast(v.parent ? `${v.name} is now inside ${vibeById(v.parent).name}` : `${v.name} is now top level`); } return; }
+  if (e.target.id === 'vparent' && st.vedit){ st.vedit.parent = e.target.value; if (e.target.value) st.vedit.newParent = null; renderSheet(); return; }
   if (e.target.id !== 'histfile' || !e.target.files.length) return;
   st.importMsg = {text:'Reading your history\u2026'}; render();
   try{
