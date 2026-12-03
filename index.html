@@ -349,7 +349,7 @@ nav button[aria-current=page] svg{stroke:url(#navgrad)}
 </head>
 <body>
 <header class="top">
-  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v51</small></span></span>
+  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v52</small></span></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="profbtn" id="signout" data-act="settings" aria-label="Profile and settings" hidden></button></span>
 </header>
 <main id="app"></main>
@@ -2865,7 +2865,8 @@ function chatSheet(){
   const bubbles = C.msgs.map((m, i) => {
     if (m.role === 'user') return `<div class="cb me">${fmtChat(m.content)}</div>`;
     const r = parseReply(m.content);
-    const btns = r.picks.map(v => it ? `<button class="btn small ${inVibe(v, it) ? '' : 'primary'}" data-act="fit-add" data-id="${esc(v.id)}" data-k="${esc(it.k)}">${inVibe(v, it) ? '✓ In ' : 'Add to '}${esc(v.name)}</button>`
+    const missing = it ? r.picks.filter(v => !inVibe(v, it)) : [];
+    const btns = (it && r.picks.length > 1 && missing.length > 1 ? `<button class="btn small primary" data-act="chat-all" data-i="${i}">Add to all ${missing.length}</button>` : '') + r.picks.map(v => it ? `<button class="btn small ${inVibe(v, it) ? '' : 'primary'}" data-act="fit-add" data-id="${esc(v.id)}" data-k="${esc(it.k)}">${inVibe(v, it) ? '✓ In ' : 'Add to '}${esc(v.name)}</button>`
         : `<button class="btn small" data-act="chat-open" data-id="${esc(v.id)}">Open ${esc(v.name)}</button>`).join('')
       + (r.make && !vibeByLooseName(r.make.name) ? `<button class="btn small primary" data-act="chat-make" data-i="${i}">Make “${esc(r.make.name)}”${r.make.parent ? ' inside ' + esc(r.make.parent.name) : ''}${it ? ' + add it' : ''}</button>` : '');
     return `<div class="cb bot">${fmtChat(r.text)}${btns ? `<div class="actions" style="margin-top:8px">${btns}</div>` : ''}</div>`;
@@ -3475,6 +3476,11 @@ document.addEventListener('click', e => {
   else if (a === 'chat'){ st.chat = {msgs:[], song:b.dataset.k || null, busy:false, err:''}; renderSheet(); setTimeout(() => $('#chatq')?.focus(), 60); }
   else if (a === 'chat-start'){ chatSend(b.dataset.t); }
   else if (a === 'chat-open'){ st.chat = null; st.info = null; st.tab = 'vibes'; st.vibeOpen = b.dataset.id; LS.set('vibeOpen', st.vibeOpen); renderSheet(); render(); window.scrollTo(0, 0); }
+  else if (a === 'chat-all'){
+    const C = st.chat, it = C?.song ? itemOf(C.song) : null, r = parseReply(C?.msgs[+b.dataset.i]?.content || ''); if (!it) return;
+    const add = r.picks.filter(v => !inVibe(v, it)); add.forEach(v => setInVibe(v, it, true));
+    toast(`Added to ${add.map(v => v.name).join(', ')}`); renderSheet(); if (st.tab === 'vibes') render();
+  }
   else if (a === 'chat-make'){
     const C = st.chat, r = parseReply(C?.msgs[+b.dataset.i]?.content || ''); if (!r.make) return;
     const it = C.song ? itemOf(C.song) : null;
