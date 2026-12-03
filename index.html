@@ -8,8 +8,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Rotation">
-<meta name="theme-color" content="#F1EFF6" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#15111D" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#FFF4EA" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#120A1C" media="(prefers-color-scheme: dark)">
 <title>Rotation</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💿</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -17,14 +17,20 @@
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{
-  --bg:#F1EFF6;--surface:#FFFFFF;--ink:#1D1630;--muted:#6C6680;--line:#DDD8E8;
-  --accent:#5B33C9;--accent-ink:#FFFFFF;--err:#B4233F;
+  --bg:#FFF4EA;--surface:#FFFFFF;--ink:#26123A;--muted:#75627F;--line:#F0DDD0;
+  --accent:#C81E6A;--accent-ink:#FFFFFF;--err:#B4233F;
+  --grad:linear-gradient(115deg,#7B2FF7 0%,#E0307E 48%,#FF8A3D 100%);
+  --glow1:rgba(255,138,61,.30);--glow2:rgba(224,48,126,.22);--glow3:rgba(123,47,247,.18);--groove:rgba(38,18,58,.045);
+  --glass:rgba(255,255,255,.78);
   --S:#E9A13A;--A:#7B57E0;--B:#2A9D8F;--C:#5F7FC4;--D:#8E879E;
   color-scheme:light;
 }
 @media (prefers-color-scheme:dark){
-  :root{--bg:#15111D;--surface:#211A2D;--ink:#EEE9F8;--muted:#A39BB6;--line:#342A45;
-    --accent:#A88BFF;--accent-ink:#15111D;--err:#FF7A93;color-scheme:dark}
+  :root{--bg:#120A1C;--surface:#1E1230;--ink:#FBF1FF;--muted:#B7A4CC;--line:#3A2552;
+    --accent:#FF6FB1;--accent-ink:#1A0B24;--err:#FF7A93;color-scheme:dark;
+    --grad:linear-gradient(115deg,#9B5CFF 0%,#FF4F9A 50%,#FFB347 100%);
+    --glow1:rgba(255,79,154,.26);--glow2:rgba(155,92,255,.26);--glow3:rgba(255,179,71,.14);--groove:rgba(255,255,255,.035);
+    --glass:rgba(30,18,48,.80)}
 }
 *{box-sizing:border-box}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
@@ -278,14 +284,45 @@ body.hasnp{padding-bottom:calc(150px + env(safe-area-inset-bottom,0px))}
 .aprog span{display:block;height:100%;background:var(--accent);border-radius:999px;transition:width .2s}
 @media (max-width:380px){ .qt{width:26px;height:28px;font-size:12px} .qtiers{gap:3px} }
 nav button[hidden]{display:none}
+
+/* ---------- groove theme: sunset glow, a spinning record, equalizer ---------- */
+body{background:var(--bg);position:relative;isolation:isolate}
+body::before{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;
+  background:radial-gradient(60vmax 45vmax at 0% 0%,var(--glow1),transparent 70%),
+    radial-gradient(55vmax 50vmax at 100% 35%,var(--glow2),transparent 70%),
+    radial-gradient(60vmax 45vmax at 30% 105%,var(--glow3),transparent 70%)}
+body::after{content:"";position:fixed;z-index:-1;pointer-events:none;width:120vmin;height:120vmin;right:-58vmin;top:-40vmin;border-radius:50%;
+  background:radial-gradient(circle,transparent 0 13%,var(--groove) 13.4% 14%,transparent 14.4%),
+    repeating-radial-gradient(circle,transparent 0 3px,var(--groove) 3px 4px);
+  -webkit-mask:radial-gradient(circle,#000 0 70%,transparent 71%);mask:radial-gradient(circle,#000 0 70%,transparent 71%);
+  animation:spin 60s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.eq{display:inline-flex;align-items:flex-end;gap:2.5px;height:18px;margin-right:8px;vertical-align:-2px}
+.eq i{display:block;width:4px;border-radius:2px;background:var(--grad);background-size:4px 18px;animation:eq 1.1s ease-in-out infinite}
+.eq i:nth-child(1){height:60%;animation-delay:-.2s}.eq i:nth-child(2){height:100%;animation-delay:-.6s}.eq i:nth-child(3){height:45%;animation-delay:-.9s}.eq i:nth-child(4){height:80%;animation-delay:-.4s}
+@keyframes eq{0%,100%{transform:scaleY(.35)}50%{transform:scaleY(1)}}
+.eq i{transform-origin:bottom}
+.brandwrap{display:inline-flex;align-items:center}
+.page-title{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;padding-bottom:.06em}
+.btn.primary,.chip[aria-pressed=true],#updbar{background:var(--grad);border-color:transparent;color:#fff;text-shadow:0 1px 1px rgba(0,0,0,.18)}
+.btn.primary{box-shadow:0 8px 22px -10px rgba(224,48,126,.7)}
+.seg button[aria-pressed=true]{background:var(--grad);color:#fff}
+.card,.vcard,.vsound,.seg,.stylebox,#npbar,nav#nav{background:var(--glass);-webkit-backdrop-filter:blur(14px) saturate(1.3);backdrop-filter:blur(14px) saturate(1.3)}
+.subnav{background:color-mix(in srgb,var(--bg) 82%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.subnav button[aria-selected=true]{border-image:var(--grad) 1;border-bottom-width:3px}
+nav button[aria-current=page] svg{stroke:url(#navgrad)}
+.art{box-shadow:0 4px 14px -8px rgba(40,10,60,.5)}
+#npbar{border-color:transparent;box-shadow:0 12px 34px -14px rgba(224,48,126,.55);background-image:linear-gradient(var(--glass),var(--glass)),var(--grad);background-origin:border-box;background-clip:padding-box,border-box;border:1.5px solid transparent}
+@media (prefers-reduced-motion:reduce){body::after,.eq i{animation:none}}
 </style>
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v44</small></span>
+  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v45</small></span></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button></span>
 </header>
 <main id="app"></main>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="navgrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9B5CFF"/><stop offset=".5" stop-color="#FF4F9A"/><stop offset="1" stop-color="#FFB347"/></linearGradient></defs></svg>
 <nav id="nav" hidden>
   <button data-act="sec" data-sec="you"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4.4 4.1-6.5 8-6.5s7 2.1 8 6.5"/></svg>You</button>
   <button data-act="sec" data-sec="rank"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="4" rx="1"/><rect x="3" y="10" width="13" height="4" rx="1"/><rect x="3" y="16" width="8" height="4" rx="1"/></svg>Rank</button>
