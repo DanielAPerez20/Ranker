@@ -26,12 +26,17 @@
   color-scheme:light;
 }
 @media (prefers-color-scheme:dark){
-  :root{--bg:#120A1C;--surface:#1E1230;--ink:#FBF1FF;--muted:#B7A4CC;--line:#3A2552;
+  :root:not([data-theme=light]){--bg:#120A1C;--surface:#1E1230;--ink:#FBF1FF;--muted:#B7A4CC;--line:#3A2552;
     --accent:#FF6FB1;--accent-ink:#1A0B24;--err:#FF7A93;color-scheme:dark;
     --grad:linear-gradient(115deg,#9B5CFF 0%,#FF4F9A 50%,#FFB347 100%);
     --glow1:rgba(255,79,154,.26);--glow2:rgba(155,92,255,.26);--glow3:rgba(255,179,71,.14);--groove:rgba(255,255,255,.035);
     --glass:rgba(30,18,48,.80)}
 }
+:root[data-theme=dark]{--bg:#120A1C;--surface:#1E1230;--ink:#FBF1FF;--muted:#B7A4CC;--line:#3A2552;
+    --accent:#FF6FB1;--accent-ink:#1A0B24;--err:#FF7A93;color-scheme:dark;
+    --grad:linear-gradient(115deg,#9B5CFF 0%,#FF4F9A 50%,#FFB347 100%);
+    --glow1:rgba(255,79,154,.26);--glow2:rgba(155,92,255,.26);--glow3:rgba(255,179,71,.14);--groove:rgba(255,255,255,.035);
+    --glass:rgba(30,18,48,.80)}
 *{box-sizing:border-box}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;padding-bottom:calc(80px + env(safe-area-inset-bottom,0px))}
@@ -334,12 +339,18 @@ nav button[aria-current=page] svg{stroke:url(#navgrad)}
 .chatin input{flex:1;min-width:0}
 .panel[data-chat] .chips{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
 .panel[data-chat] .chips .chip{text-align:left;height:auto;padding:8px 14px;line-height:1.35}
+.profbtn{width:34px;height:34px;border-radius:50%;border:0;padding:0;margin-left:10px;vertical-align:middle;cursor:pointer;background:var(--grad);color:#fff;font:800 15px "Bricolage Grotesque",sans-serif;overflow:hidden;display:inline-grid;place-items:center;box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px color-mix(in srgb,var(--accent) 55%,transparent)}
+.profbtn[hidden]{display:none}
+.profbtn img{width:100%;height:100%;object-fit:cover;display:block}
+.prof{display:flex;align-items:center;gap:14px;margin-bottom:6px}
+.profimg{width:60px;height:60px;border-radius:50%;object-fit:cover;flex:none;background:var(--grad);color:#fff;display:grid;place-items:center;font:800 26px "Bricolage Grotesque",sans-serif}
 </style>
+<script>try{const t=JSON.parse(localStorage.getItem('rot_theme')||'"auto"');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch{}</script>
 </head>
 <body>
 <header class="top">
-  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v50</small></span></span>
-  <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button></span>
+  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v51</small></span></span>
+  <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="profbtn" id="signout" data-act="settings" aria-label="Profile and settings" hidden></button></span>
 </header>
 <main id="app"></main>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="navgrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9B5CFF"/><stop offset=".5" stop-color="#FF4F9A"/><stop offset="1" stop-color="#FFB347"/></linearGradient></defs></svg>
@@ -2206,6 +2217,7 @@ function renderSheet(){
 function drawSheet(){
   if (st.albumOpen && !st.sendK){ const el = SBUF; el.hidden = false; el.innerHTML = albumSheet(); return; }
   if (st.sendK){ const el = SBUF; el.hidden = false; el.innerHTML = sendSheet(); return; }
+  if (st.settings){ const el = SBUF; el.hidden = false; el.innerHTML = settingsSheet(); return; }
   if (st.chat){ const el = SBUF; el.hidden = false; el.innerHTML = chatSheet(); setTimeout(chatScroll, 0); return; }
   if (st.vsnd){ const el = SBUF; el.hidden = false; el.innerHTML = vibeSoundSheet(); return; }
   if (st.vedit || st.vpick || st.snd){ const el = SBUF; el.hidden = false; el.innerHTML = st.vedit ? vibeEditSheet() : st.snd ? soundSheet() : vibePickSheet(); if (!el.innerHTML){ el.hidden = true; } return; }
@@ -2775,6 +2787,43 @@ function soundSheet(){
     <div class="sh-row"><button class="btn primary" data-act="snd-save">Save</button>${reset}<button class="btn" data-act="snd-toggle">Cancel</button></div>
   </div>`;
 }
+/* ---------- profile and settings ---------- */
+function applyTheme(t){
+  const r = document.documentElement;
+  if (t === 'light' || t === 'dark') r.dataset.theme = t; else delete r.dataset.theme;
+  const dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.querySelectorAll('meta[name=theme-color]').forEach(m => m.setAttribute('content', dark ? '#120A1C' : '#FFF4EA'));
+}
+applyTheme(LS.get('theme', 'auto'));
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => applyTheme(LS.get('theme', 'auto')));
+function profileBadge(){
+  const b = $('#signout'); if (!b) return;
+  const me = LS.get('me'), m = user?.user_metadata || {};
+  if (!me && CLOUD && user && !profileBadge.asked){ profileBadge.asked = true; myIdentity().then(profileBadge).catch(() => {}); }
+  const img = me?.img || m.avatar_url || '', name = me?.name || m.full_name || m.name || (user?.email || '?');
+  const html = img ? `<img src="${esc(img)}" alt="">` : `<span>${esc(String(name).trim().charAt(0).toUpperCase() || '?')}</span>`;
+  if (b._h !== html){ b._h = html; b.innerHTML = html; }
+}
+function settingsSheet(){
+  const me = LS.get('me'), m = user?.user_metadata || {}, theme = LS.get('theme', 'auto');
+  const name = me?.name || m.full_name || m.name || 'You', img = me?.img || m.avatar_url || '';
+  const sync = !CLOUD ? 'Saved on this device only' : SYNC.state === 'error' ? 'Not saved: ' + (SYNC.msg || 'tap to see why') : SYNC.state === 'saving' ? 'Saving…' : 'Saved to your account' + (SYNC.at ? ' ' + ago(new Date(SYNC.at).toISOString()) : '');
+  return `<div class="scrim" data-act="close"></div>
+  <div class="panel" role="dialog" aria-modal="true" aria-label="Profile and settings">
+    <div class="prof">${img ? `<img class="profimg" src="${esc(img)}" alt="">` : `<span class="profimg">${esc(name.charAt(0).toUpperCase())}</span>`}
+      <div style="min-width:0"><h2 style="font-size:24px;margin:0">${esc(name)}</h2><div class="sub">${esc(user?.email || 'Spotify connected')}</div></div></div>
+    <div class="grp">Appearance</div>
+    <div class="seg"><button data-act="theme" data-t="auto" aria-pressed="${theme === 'auto'}">Auto</button><button data-act="theme" data-t="light" aria-pressed="${theme === 'light'}">Light</button><button data-act="theme" data-t="dark" aria-pressed="${theme === 'dark'}">Dark</button></div>
+    <p class="note" style="margin:0 0 4px">Auto follows your phone’s light or dark setting.</p>
+    <div class="grp">Your data</div>
+    <p style="margin:0 0 8px">${esc(sync)}</p>
+    <div class="sh-row" style="margin-top:0">${CLOUD ? '<button class="btn small" data-act="sync-now">Sync now</button>' : ''}<button class="btn small" data-act="go-songinfo">Song info</button></div>
+    <div class="grp">App</div>
+    <p class="note" style="margin:0 0 8px">Rotation ${esc($('.brand small')?.textContent || '')}</p>
+    <div class="sh-row" style="margin-top:0"><button class="btn small" data-act="upd-check">Check for update</button></div>
+    <div class="sh-row" style="margin-top:22px"><button class="btn" data-act="signout" style="color:var(--err)">Sign out</button></div>
+  </div>`;
+}
 /* ---------- vibe helper: a chat (Claude, through the vibe-chat function) that picks a vibe ---------- */
 function chatContext(it){
   const lines = ['The user’s vibes (name › inside parent, song count, styles, example songs):'];
@@ -3338,7 +3387,7 @@ function subnav(){
 }
 function render(){
   const connected = (CLOUD ? !!user : !!getCid()) && !!LS.get('tok');
-  $('#nav').hidden = !connected; $('#signout').hidden = !connected;
+  $('#nav').hidden = !connected; $('#signout').hidden = !connected; if (connected) profileBadge();
   const sbtn = $('#syncbtn'); if (sbtn) sbtn.hidden = !connected || !CLOUD || SYNC.state === 'idle';
   if (!connected){ $('#app').innerHTML = viewSetup(); renderSheet(); return; }
   const curSec = secOf(st.tab);
@@ -3417,6 +3466,11 @@ document.addEventListener('click', e => {
   }
   else if (a === 'close' && st.albumOpen && st.sendK){ st.sendK = null; renderSheet(); }
   else if (a === 'close' && st.albumOpen && st.info){ st.albumOpen = null; renderSheet(); }
+  else if (a === 'close' && st.settings){ st.settings = false; renderSheet(); }
+  else if (a === 'settings'){ st.settings = true; renderSheet(); if (CLOUD && user && !LS.get('me')?.img) myIdentity().then(() => { profileBadge(); renderSheet(); }).catch(() => {}); }
+  else if (a === 'theme'){ LS.set('theme', b.dataset.t); applyTheme(b.dataset.t); renderSheet(); }
+  else if (a === 'go-songinfo'){ st.settings = false; renderSheet(); st.tab = 'vibes'; st.vibeOpen = null; render(); setTimeout(() => [...document.querySelectorAll('.card h2')].find(h => h.textContent === 'Song info')?.scrollIntoView({behavior:'smooth'}), 200); }
+  else if (a === 'upd-check'){ b.disabled = true; b.textContent = 'Checking…'; checkForUpdate(true).finally(() => { if (st.settings){ b.disabled = false; b.textContent = 'You have the latest version'; } }); }
   else if (a === 'close' && st.chat){ st.chat = null; renderSheet(); }
   else if (a === 'chat'){ st.chat = {msgs:[], song:b.dataset.k || null, busy:false, err:''}; renderSheet(); setTimeout(() => $('#chatq')?.focus(), 60); }
   else if (a === 'chat-start'){ chatSend(b.dataset.t); }
@@ -3563,7 +3617,7 @@ document.addEventListener('click', e => {
   }
   else if (a === 'resetcid'){ LS.del('cid'); render(); }
   else if (a === 'copy'){ navigator.clipboard?.writeText(REDIRECT).then(() => toast('Copied'), () => toast('Couldn\u2019t copy. Select it instead.')); }
-  else if (a === 'signout' && CLOUD){
+  else if (a === 'signout' && CLOUD && (st.settings = false, true)){
     (async () => {
       const ok = await cloudPush().catch(() => false);
       if (!ok){ st.syncSheet = true; renderSheet(); toast('Not signed out: your changes haven\u2019t saved to your account yet'); return; }
@@ -3628,8 +3682,8 @@ setInterval(() => { if (CLOUD && user && LS.get('dirty', false) && SYNC.state !=
 // on open and whenever the app comes back, and reload into it.
 const VERSION = Number(($('.brand small')?.textContent || '').replace(/\D/g, '')) || 0;
 let updChecked = 0;
-async function checkForUpdate(){
-  if (location.protocol === 'file:' || Date.now() - updChecked < 60e3) return;
+async function checkForUpdate(force){
+  if (location.protocol === 'file:' || (!force && Date.now() - updChecked < 60e3)) return;
   updChecked = Date.now();
   try{
     const r = await fetch(location.pathname + '?check=' + Date.now(), {cache:'no-store'});
