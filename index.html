@@ -338,7 +338,7 @@ nav button[aria-current=page] svg{stroke:url(#navgrad)}
 </head>
 <body>
 <header class="top">
-  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v49</small></span></span>
+  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v50</small></span></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button></span>
 </header>
 <main id="app"></main>
@@ -1134,7 +1134,8 @@ async function fetchFeatures(ids){
     const byId = {};
     items.forEach(x => { const m = String(x.href || '').match(/track\/([A-Za-z0-9]{22})/); const sid = m ? m[1] : (chunk.length === 1 ? chunk[0] : null); if (sid) byId[sid] = x; });
     chunk.forEach(id => { const x = byId[id];
-      F[id] = x ? {energy:x.energy, valence:x.valence, danceability:x.danceability, acousticness:x.acousticness, speechiness:x.speechiness, tempo:x.tempo} : null; });
+      if (x) F[id] = {energy:x.energy, valence:x.valence, danceability:x.danceability, acousticness:x.acousticness, speechiness:x.speechiness, tempo:x.tempo};
+      else if (!F[id]) F[id] = null; });  // don't wipe sound another source already found
   }
   saveCaches(); return F;
 }
@@ -1275,6 +1276,7 @@ async function fillMissingSound(items, max = 12){
       const url = d?.preview || a?.preview;
       let est = null;
       if (url){ const buf = await getPreview(url); if (buf){ try{ est = await analyzeAudio(buf); }catch(e){ console.warn(e); } } stat.preview = est ? 'analyzed' : 'failed'; }
+      if (F[s.id] && F[s.id].energy != null){ DZTRIED.add(s.id); continue; }  // filled meanwhile
       if (est) F[s.id] = {...est, tempo:d?.bpm > 0 ? d.bpm : est.tempo, src:'preview', via:d?.preview ? 'Deezer' : 'Apple'};
       else if (d?.bpm > 0) F[s.id] = {energy:null, valence:null, danceability:null, acousticness:null, speechiness:null, tempo:d.bpm, src:'deezer'};
       DZTRIED.add(s.id);
@@ -1292,9 +1294,103 @@ async function retrySound(it){
   await fillMissingSound([it], 1);
 }
 function soundCoverage(){
-  const c = {recco:0, preview:0, deezer:0, none:0};
-  Object.values(FEAT || {}).forEach(x => { if (x === null) c.none++; else if (x.src === 'preview') c.preview++; else if (x.src === 'deezer') c.deezer++; else c.recco++; });
+  const c = {recco:0, db:0, preview:0, ai:0, deezer:0, none:0};
+  Object.values(FEAT || {}).forEach(x => { if (x === null) c.none++; else if (x.src === 'preview') c.preview++; else if (x.src === 'deezer') c.deezer++; else if (x.src === 'db') c.db++; else if (x.src === 'ai') c.ai++; else c.recco++; });
   return c;
+}
+
+/* ---------- Rotation's song database (the song-db function in Supabase) ---------- */
+let SINFO = null, sinfoT, SDB = {busy:false, waiting:null, off:false, at:0, err:''};
+const sKey = it => it.id || ('n:' + norm(firstArtist(it)) + '|' + norm(it.name));
+async function sinfoCache(){ if (!SINFO){ try{ SINFO = (await IDB.get('sinfo')) || {}; }catch{ SINFO = {}; } } return SINFO; }
+function saveSinfo(){ clearTimeout(sinfoT); sinfoT = setTimeout(() => { if (SINFO) IDB.set('sinfo', SINFO).catch(() => {}); }, 800); }
+const songDbInfo = it => SINFO?.[sKey(it)] || null;
+// The song's sound: Spotify-style data first, then what the song database found
+function songFeat(it){
+  const x = it?.id ? featOf(it.id) : null;
+  if (x && x.energy != null) return x;
+  const d = it ? songDbInfo(it)?.f : null;
+  if (d && d.energy != null) return {...d, src:d.src === 'ai' ? 'ai' : 'db'};
+  return x || (d && d.tempo ? {...d, src:'deezer'} : null);
+}
+function applyRow(r){
+  if (!r?.key) return;
+  const f = r.features && (r.features.energy != null || r.features.tempo) ? {...r.features, src:r.feat_src || 'db'} : null;
+  SINFO[r.key] = {g:r.genres || [], f, src:r.sources || [], done:!!r.complete, at:Date.parse(r.updated_at) || Date.now()};
+  SDBCOV = null;
+  // Fill the main sound store too, unless it already has something better
+  if (f && f.energy != null && r.track_id && FEAT){
+    const cur = FEAT[r.track_id];
+    const weak = !cur || cur.energy == null || (cur.src === 'preview' && f.src !== 'ai');
+    if (weak && !soundEdits()[r.track_id]) FEAT[r.track_id] = {energy:f.energy, valence:f.valence, danceability:f.danceability, acousticness:f.acousticness, speechiness:f.speechiness, tempo:f.tempo || cur?.tempo || null, src:f.src === 'ai' ? 'ai' : 'db', via:f.src};
+  }
+}
+const sdbItem = it => ({key:sKey(it), id:it.id || '', name:it.name, artist:firstArtist(it), artistId:it.artists?.[0]?.id || it.aid || '', needF:!(it.id && featOf(it.id)?.energy != null)});
+// Look a few songs up right now (song popup, vibe page)
+const SDB_TRIED = new Set();
+async function songLookup(items, force){
+  if (!CLOUD || !user || SDB.off) return;
+  await sinfoCache(); await featCache();
+  const need = items.filter(it => it?.name && (force || (!SDB_TRIED.has(sKey(it)) && !songDbInfo(it)?.done))).slice(0, 5);
+  if (!need.length) return;
+  need.forEach(it => SDB_TRIED.add(sKey(it)));
+  try{
+    const {data, error} = await within(sb.functions.invoke('song-db', {body:{src:'lookup', items:need.map(sdbItem), force:!!force}}), 90000);
+    if (error) throw error;
+    (data?.results || []).forEach(applyRow);
+    saveSinfo(); saveCaches(); LIBC = null;
+  }catch(e){ if (/not found|404|Failed to send/i.test(e?.message || '')) SDB.off = true; SDB.err = e?.message || ''; }
+}
+// Your whole library: read what the database knows, and put the rest on its to-do list
+function librarySongs(){
+  const out = new Map(), add = it => { if (it?.name && (it.artists?.length || it.sub)){ const k = sKey(it); if (!out.has(k)) out.set(k, it); } };
+  vibes().forEach(v => v.songs.forEach(add));
+  ranks.track.forEach(r => add(meta[r.k]));
+  ['short_term','medium_term','long_term'].forEach(r => (st.top[r]?.tracks || []).forEach(add));
+  if (PL) libData().songList.slice(0, 4000).forEach(e => add({type:'track', id:e.id, name:e.name, sub:e.sub, aid:e.aid, artists:e.artists || [{name:String(e.sub).split(', ')[0], id:e.aid || ''}]}));
+  return [...out.values()];
+}
+async function libraryFill(){
+  if (!CLOUD || !user || SDB.busy || SDB.off || document.visibilityState !== 'visible') return;
+  SDB.busy = true;
+  try{
+    await sinfoCache(); await featCache();
+    const all = librarySongs();
+    const keys = all.map(sKey), Q = LS.get('sdbq', {});
+    // 1. bring in what the database already has
+    const want = keys.filter(k => !SINFO[k]?.done);
+    for (let i = 0; i < want.length; i += 300){
+      const {data, error} = await within(sb.functions.invoke('song-db', {body:{src:'read', keys:want.slice(i, i + 300)}}), 30000);
+      if (error) throw error;
+      (data?.rows || []).forEach(applyRow);
+      if (data?.waiting != null) SDB.waiting = data.waiting;
+    }
+    saveSinfo(); saveCaches(); LIBC = null;
+    // 2. queue the rest (again after 3 days if still missing)
+    const now = Date.now();
+    const todo = all.filter(it => { const k = sKey(it); return !SINFO[k]?.done && (!Q[k] || now - Q[k] > 3 * 864e5); });
+    for (let i = 0; i < todo.length; i += 500){
+      const chunk = todo.slice(i, i + 500);
+      const {error} = await within(sb.functions.invoke('song-db', {body:{src:'enqueue', items:chunk.map(sdbItem)}}), 30000);
+      if (error) throw error;
+      chunk.forEach(it => { Q[sKey(it)] = now; });
+      if (SDB.waiting != null) SDB.waiting += chunk.length;
+    }
+    LS.set('sdbq', Q); SDB.at = now; SDB.err = '';
+  }catch(e){ const m = e?.message || ''; if (/not found|404|Failed to send/i.test(m)) SDB.off = true; SDB.err = m; }
+  SDB.busy = false;
+  if (st.tab === 'vibes' || st.info) { render(); renderSheet(); }
+}
+let SDBCOV = null;
+function songDbCoverage(){
+  if (!SINFO) return null;
+  if (SDBCOV && Date.now() - SDBCOV.at < 8000) return SDBCOV.v;
+  const v = songDbCoverage0(); SDBCOV = {at:Date.now(), v}; return v;
+}
+function songDbCoverage0(){
+  const all = librarySongs(); let full = 0, some = 0;
+  all.forEach(it => { const d = songDbInfo(it), g = itemGenres(it).length > 0, f = songFeat(it)?.energy != null; if (g && f) full++; else if (g || f || d) some++; });
+  return {total:all.length, full, some, none:all.length - full - some};
 }
 
 /* ---------- what a vibe sounds like, and what else fits it ---------- */
@@ -1834,7 +1930,8 @@ async function fillArtistNames(names){
 function itemGenres(it){
   if (it.type === 'artist') return it.genres?.length ? it.genres : nameGenres(it.name, it.id);
   const names = it.artists?.length ? it.artists : [{name:firstArtist(it), id:''}];
-  return [...new Set(names.flatMap(a => nameGenres(a.name, a.id)))];
+  const own = it.type === 'track' && SINFO ? (SINFO[sKey(it)]?.g || []) : [];
+  return [...new Set([...own, ...names.flatMap(a => nameGenres(a.name, a.id))])];
 }
 let gnBusy = false;
 async function fillGenreNames(names, max = 16){
@@ -2225,7 +2322,7 @@ function songGenres(it){ return itemGenres(it).map(g => String(g).toLowerCase())
 // Best-guess style for a song: {s:style, how:'genre'|'sound', why:'…'} or null
 function styleOf(it){
   if (!it || it.type !== 'track') return null;
-  const gs = songGenres(it), x = it.id ? featOf(it.id) : null;
+  const gs = songGenres(it), x = songFeat(it);
   const hits = STYLES.map(s => [s, kwHit(gs, s)]).filter(p => p[1] > 0);
   let cands, how;
   if (hits.length){ cands = hits.map(([s, k]) => [s, k * 3 + (soundFit(x, s) ?? 0.5) * 1.2]); how = 'genre'; }
@@ -2254,7 +2351,7 @@ function vibeMean(v){
 }
 function vibeFit(v, it){
   const others = v.songs.filter(s => s.k !== it.k && songKey(s) !== songKey(it));
-  const me = styleOf(it), gs = songGenres(it), x = it.id ? featOf(it.id) : null;
+  const me = styleOf(it), gs = songGenres(it), x = songFeat(it);
   const parts = [], why = [];
   if (others.length){
     const sts = others.map(styleOf);
@@ -2342,7 +2439,7 @@ const FEELS = [
 ];
 const FEEL_BY = Object.fromEntries(FEELS.map(f => [f.id, f]));
 function feelOf(it){
-  const x = it?.id ? featOf(it.id) : null;
+  const x = songFeat(it);
   if (!x || x.energy == null) return null;
   const val = x.valence ?? .45;
   return FEELS.map(f => [f, (x.energy - f.e) ** 2 * 1.4 + (val - f.v) ** 2]).sort((a, b) => a[1] - b[1])[0][0];
@@ -2453,19 +2550,24 @@ function organizeView(){
 }
 function coverageCard(){
   if (!FEAT){ featCache().then(() => { if (st.tab === 'vibes') render(); }); return ''; }
-  const c = soundCoverage(), total = c.recco + c.preview + c.deezer + c.none;
-  if (!total) return '';
-  const pct = x => Math.round(x / total * 100) + '%';
-  const bar = (x, color) => x ? `<span style="width:${(x / total * 100).toFixed(1)}%;background:${color}"></span>` : '';
-  return `<div class="card"><h2>Sound data</h2>
-    <p class="muted" style="margin:0 0 10px">For the ${total.toLocaleString()} songs Rotation has checked so far.</p>
-    <div class="cov">${bar(c.recco, 'var(--accent)')}${bar(c.preview, 'var(--B)')}${bar(c.deezer, 'var(--S)')}</div>
-    <ol class="mini" style="margin-top:10px">
-      <li><span><span class="vdot" style="background:var(--accent);width:9px;height:9px"></span> From ReccoBeats</span><span class="muted">${c.recco.toLocaleString()} · ${pct(c.recco)}</span></li>
-      <li><span><span class="vdot" style="background:var(--B);width:9px;height:9px"></span> Estimated from a preview (Deezer or Apple)</span><span class="muted">${c.preview.toLocaleString()} · ${pct(c.preview)}</span></li>
-      <li><span><span class="vdot" style="background:var(--S);width:9px;height:9px"></span> Tempo only (Deezer)</span><span class="muted">${c.deezer.toLocaleString()} · ${pct(c.deezer)}</span></li>
-      <li><span><span class="vdot" style="background:var(--line);width:9px;height:9px"></span> Still missing</span><span class="muted">${c.none.toLocaleString()} · ${pct(c.none)}</span></li>
-    </ol>${c.none && st.vibeDataMissing ? '<p class="note" style="margin:10px 0 0">Deezer and Apple aren’t reachable yet. Deploy the latest vibe-data function in Supabase to fill the gaps.</p>' : ''}</div>`;
+  if (!SINFO){ sinfoCache().then(() => { if (st.tab === 'vibes') render(); }); return ''; }
+  const c = soundCoverage(), total = c.recco + c.db + c.preview + c.ai + c.deezer + c.none;
+  const L = songDbCoverage();
+  const pct = (x, t) => t ? Math.round(x / t * 100) + '%' : '0%';
+  const bar = (x, t, color) => x ? `<span style="width:${(x / t * 100).toFixed(1)}%;background:${color}"></span>` : '';
+  const row = (color, label, x, t) => `<li><span><span class="vdot" style="background:${color};width:9px;height:9px"></span> ${label}</span><span class="muted">${x.toLocaleString()} · ${pct(x, t)}</span></li>`;
+  const lib = L && L.total ? `<h3 class="h3" style="margin-top:0">Your library</h3>
+    <p class="muted" style="margin:0 0 10px">${L.full.toLocaleString()} of ${L.total.toLocaleString()} songs have both genre and sound.</p>
+    <div class="cov">${bar(L.full, L.total, 'var(--accent)')}${bar(L.some, L.total, 'var(--B)')}</div>
+    <ol class="mini" style="margin-top:10px">${row('var(--accent)', 'Complete', L.full, L.total)}${row('var(--B)', 'Partly filled in', L.some, L.total)}${row('var(--line)', 'Not yet', L.none, L.total)}</ol>
+    <p class="note" style="margin:10px 0 0">${SDB.off ? 'Set up the song database (the song-db function and supabase-songdb.sql) to fill in the rest, even with the app closed.'
+      : SDB.busy ? 'Checking the song database…' : SDB.waiting ? `${SDB.waiting.toLocaleString()} songs waiting in line. Rotation’s song database fills about 300 an hour, even with the app closed.` : 'Rotation’s song database keeps checking for new info on its own.'}</p>
+    <div class="sh-row" style="margin-top:8px"><button class="btn small" data-act="sdb-now" ${SDB.busy ? 'disabled' : ''}>Check now</button></div>` : '';
+  return `<div class="card"><h2>Song info</h2>${lib}
+    ${total ? `<h3 class="h3" style="margin-top:${lib ? 18 : 0}px">Where the sound comes from</h3>
+    <div class="cov">${bar(c.recco, total, 'var(--accent)')}${bar(c.db, total, 'var(--A)')}${bar(c.preview, total, 'var(--B)')}${bar(c.ai, total, 'var(--C)')}${bar(c.deezer, total, 'var(--S)')}</div>
+    <ol class="mini" style="margin-top:10px">${row('var(--accent)', 'ReccoBeats', c.recco, total)}${row('var(--A)', 'Other music databases', c.db, total)}${row('var(--B)', 'Estimated from a preview', c.preview, total)}${row('var(--C)', 'AI estimate', c.ai, total)}${row('var(--S)', 'Tempo only', c.deezer, total)}${row('var(--line)', 'Still missing', c.none, total)}</ol>` : ''}
+    <p class="note" style="margin:12px 0 0">Info from ReccoBeats, MusicBrainz, Wikidata, AcousticBrainz, Discogs, Deezer, Apple, FreqBlog and <a href="https://getsongbpm.com" target="_blank" rel="noopener">GetSongBPM</a>.</p></div>`;
 }
 function viewVibes(){
   if (st.vibeOpen && vibeById(st.vibeOpen)) return viewVibe(vibeById(st.vibeOpen));
@@ -2490,11 +2592,11 @@ function sugRow(c){
 }
 let vfeatBusy = false;
 function songSound(s){
-  if (!s.id) return 'No sound data';
-  if (!FEAT || !(s.id in FEAT)) return vfeatBusy ? 'Checking sound…' : '';
-  const x = featOf(s.id); if (!x) return 'No sound data · tap to add';
+  const d = songFeat(s);
+  if (!d && (!s.id || !FEAT || !(s.id in FEAT))) return vfeatBusy || SDB.vbusy ? 'Checking sound…' : '';
+  const x = d; if (!x) return 'No sound data · tap to add';
   const w = soundWords(x);
-  return (w.length ? w.join(' · ') : 'Middle of the road') + (x.edited ? ' · edited' : x.src === 'preview' || x.src === 'deezer' ? ' · estimated' : '');
+  return (w.length ? w.join(' · ') : 'Middle of the road') + (x.edited ? ' · edited' : x.src === 'ai' ? ' · AI estimate' : x.src === 'preview' || x.src === 'deezer' ? ' · estimated' : '');
 }
 function vibeSound(v){
   const L = st.vlearn[v.id]?.mean || {}, T = v.target || {};
@@ -2531,6 +2633,7 @@ function viewVibe(v){
   if (ids.length && !vfeatBusy && (!FEAT || ids.some(id => !(id in FEAT)) || (CLOUD && DZTRIED && v.songs.some(s => s.id && FEAT[s.id] === null && !DZTRIED.has(s.id) && !SESSION_TRIED.has(s.id))))){
     vfeatBusy = true; fetchFeatures(ids).then(() => fillMissingSound(v.songs, 20)).catch(() => {}).finally(() => { vfeatBusy = false; if (st.tab === 'vibes') render(); });
   }
+  if (SINFO && CLOUD && user && !SDB.vbusy){ const miss = v.songs.filter(x => !songDbInfo(x)?.done && !SDB_TRIED.has(sKey(x))).slice(0, 5); if (miss.length){ SDB.vbusy = true; songLookup(miss).finally(() => { SDB.vbusy = false; if (st.tab === 'vibes') render(); }); } }
   if (v.songs.length && !st.vlearn[v.id] && !st.vlearnBusy && !st.vlearnDone?.[v.id]){ st.vlearnBusy = true; (st.vlearnDone ||= {})[v.id] = true; vibeProfile(v, nameGenreMap()).catch(() => {}).finally(() => { st.vlearnBusy = false; if (st.tab === 'vibes') render(); }); }
   const songs = v.songs.length ? `<ul class="list">${v.songs.map(s => { seen[s.k] = s; const snd = songSound(s); return `<li class="row nopos">${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener" aria-label="Play ${esc(s.name)}">${art(s)}</a>` : art(s)}
       <button class="songbtn" data-act="info" data-k="${esc(s.k)}" aria-label="More about ${esc(s.name)}">${nameHtml(s)}<div class="sub">${esc(s.sub)}</div>${snd ? `<div class="why2">${esc(snd)}</div>` : ''}</button>
@@ -2684,7 +2787,7 @@ function chatContext(it){
   });
   if (!vibes().length) lines.push('(none yet)');
   if (it){
-    const x = it.id ? featOf(it.id) : null, o = styleOf(it), f = feelOf(it), g = itemGenres(it);
+    const x = songFeat(it), o = styleOf(it), f = feelOf(it), g = itemGenres(it);
     lines.push('', `Song being sorted: "${it.name}" by ${it.sub || firstArtist(it)}`);
     if (g.length) lines.push('Genres: ' + g.slice(0, 6).join(', '));
     if (o) lines.push('Rotation’s style guess: ' + o.s.name);
@@ -2809,10 +2912,11 @@ function infoSheet(){
     infoBusy = it.k;
     const jobs = [];
     if (isT && it.id) jobs.push(fetchFeatures([it.id]).then(() => fillMissingSound([it], 1)));
+    if (isT) jobs.push(sinfoCache().then(() => songLookup([it])));
     if (it.type !== 'album' && !itemGenres(it).length){ GTRIED.delete(it.k); GTRIED.delete('n:' + norm(firstArtist(it))); NEED_G.set(it.k, it); jobs.push(Promise.resolve().then(fillNeededGenres)); }
     if (jobs.length) Promise.all(jobs).catch(() => {}).finally(() => { if (st.info === it.k) renderSheet(); });
   }
-  const ps = playStats(it), g = itemGenres(it), inV = isT ? vibes().filter(v => inVibe(v, it)) : [], x = isT ? featOf(it.id) : null;
+  const ps = playStats(it), g = itemGenres(it), inV = isT ? vibes().filter(v => inVibe(v, it)) : [], x = isT ? songFeat(it) : null;
   const kind = {track:'Song', album:'Album', artist:'Artist'}[it.type];
   const stat = (big, small) => `<div class="stat"><b>${big}</b><span>${small}</span></div>`;
   const stats = ps && ps.plays ? `<div class="igrid">
@@ -2841,7 +2945,10 @@ function infoSheet(){
     ${isT && it.id ? styleBox(it) : ''}
     ${x ? `<div class="grp">Sound</div>${soundWords(x).length ? `<div class="vchips">${soundWords(x).map(w => `<span class="vchip">${esc(w)}</span>`).join('')}${x.edited ? '<span class="vchip">Edited</span>' : ''}</div>` : ''}
       <button class="radarbtn" data-act="snd" data-k="${esc(it.k)}" aria-label="See the full sound breakdown">${radarSVG(x, null)}</button>` : ''}
-    ${g.length ? `<div class="grp">Genres</div><div class="vchips">${g.slice(0, 6).map(x => `<span class="vchip">${esc(titleCase(x))}</span>`).join('')}</div>` : ''}
+    ${g.length ? `<div class="grp">Genres</div><div class="vchips">${g.slice(0, 8).map(x => `<span class="vchip">${esc(titleCase(x))}</span>`).join('')}</div>` : ''}
+    ${isT ? (() => { const d = songDbInfo(it), xs = songFeat(it), names = {discogs:'Discogs', musicbrainz:'MusicBrainz', wikidata:'Wikidata', deezer:'Deezer', itunes:'Apple', freqblog:'FreqBlog', getsongbpm:'GetSongBPM', acousticbrainz:'AcousticBrainz', reccobeats:'ReccoBeats', ai:'AI estimate'};
+      const src = [...new Set([...(d?.src || []), ...(xs?.src === 'preview' ? ['preview'] : xs && !xs.src ? ['reccobeats'] : [])])].map(k => k === 'preview' ? 'a preview' : names[k] || k);
+      return `<p class="note" style="margin:10px 0 0">${src.length ? 'Info from ' + esc(src.join(', ')) + '.' : 'Looking this song up…'} <button class="linkbtn" style="color:var(--accent);padding:0" data-act="sdb-again" data-k="${esc(it.k)}">Look again</button></p>`; })() : ''}
     ${topSongs}
     <div class="sh-row" style="margin-top:18px"><button class="btn" data-act="close">Close</button></div>
   </div>`;
@@ -3375,6 +3482,8 @@ document.addEventListener('click', e => {
   else if (a === 'vpick-new'){ const name = ($('#vpname')?.value || '').trim(); if (!name){ toast('Type a name first.'); return; }
     const v = {id:'v' + Date.now().toString(36) + rint(1e6).toString(36), name, color:VCOLORS[vibes().length % VCOLORS.length], parent:null, songs:[], nope:[], summary:[]};
     vibes().push(v); const it = itemOf(st.vpick); if (it) setInVibe(v, it, true); else { LS.set('lists', lists); markDirty(); } renderSheet(); toast(`Made ${name}`); }
+  else if (a === 'sdb-now'){ SDB.off = false; libraryFill(); render(); }
+  else if (a === 'sdb-again'){ const it = itemOf(b.dataset.k); if (it){ b.disabled = true; b.textContent = 'Looking…'; SDB.off = false; songLookup([it], true).then(() => { renderSheet(); render(); }); } }
   else if (a === 'vsplit'){ st.vsplit = b.dataset.m; render(); }
   else if (a === 'feel-split'){
     const p = vibeById(st.vibeOpen), f = FEEL_BY[b.dataset.f]; if (!p || !f) return;
@@ -3545,6 +3654,8 @@ window.addEventListener('focus', checkForUpdate);
 (async () => {
   try{ await handleCallback(); }catch(e){ st.authErr = e.message; }
   try{ if (syncTree()) LS.set('lists', lists); }catch{}
+  sinfoCache().then(() => featCache()).then(() => render()).catch(() => {});
+  setTimeout(libraryFill, 15000); setInterval(libraryFill, 15 * 60e3);
   if (CLOUD){
     user = (await restoreSession())?.user || null;
     sb.auth.onAuthStateChange((ev, sess) => {
