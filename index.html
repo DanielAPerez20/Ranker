@@ -241,6 +241,10 @@ nav button[aria-current=page]{color:var(--accent)}
 .gtag{flex:none;font-size:11px;font-weight:600;line-height:1;padding:3px 7px;border-radius:999px;background:var(--bg);border:1px solid var(--line);color:var(--muted)}
 #npbar{position:fixed;left:8px;right:8px;bottom:calc(66px + env(safe-area-inset-bottom,0px));z-index:9;max-width:624px;margin:0 auto;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:16px;background:var(--surface);border:1px solid var(--line);box-shadow:0 10px 30px -14px rgba(40,12,80,.5)}
 #npbar[hidden]{display:none}
+#npbar{flex-direction:column;align-items:stretch}
+.nprow{display:flex;align-items:center;gap:10px;min-width:0}
+.nprank{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
+.nprank .qtiers{flex:1}
 body.hasnp{padding-bottom:calc(150px + env(safe-area-inset-bottom,0px))}
 .npmain{flex:1;min-width:0;display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;align-items:center;border:0;background:none;padding:0;text-align:left;color:inherit;cursor:pointer;font:inherit}
 .npmain .art{width:44px;height:44px}
@@ -269,7 +273,7 @@ nav button[hidden]{display:none}
 </head>
 <body>
 <header class="top">
-  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v42</small></span>
+  <span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v43</small></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button></span>
 </header>
 <main id="app"></main>
@@ -2727,8 +2731,12 @@ function drawNowPlaying(){
   let html = '';
   if (connected && NP.item){
     const {track, album, playing} = NP.item, done = ALB[album.id]?.tracks ? ALB[album.id].tracks.filter(t => tierOf(t.k)).length + '/' + ALB[album.id].tracks.length + ' ranked' : '';
-    html = `<button class="npmain" data-act="np-album" aria-label="Open ${esc(album.name)}">${art(album)}<span style="min-width:0"><span class="nplabel">${playing ? 'Now playing' : 'Paused'}${done ? ' · ' + done : ''}</span><span class="nt">${esc(track.name)}</span><span class="npsub">${esc(album.name)} · ${esc(firstArtist(track))}</span></span></button>
-      <button class="btn small primary" data-act="np-album">Rank album</button>`;
+    if (NP.open !== track.k) NP.open = null;
+    const open = NP.open === track.k, t = tierOf(track.k);
+    const label = open ? (t ? 'Ranked ' + t + ' · tap the title for song info' : 'Rank this song · tap the title for song info') : (playing ? 'Now playing' : 'Paused') + (t ? ' · ' + t : '') + (done ? ' · ' + done : '');
+    html = `<div class="nprow"><button class="npmain" data-act="np-song" aria-label="${open ? 'Song info for ' : 'Rank '}${esc(track.name)}">${art(album)}<span style="min-width:0"><span class="nplabel">${esc(label)}</span><span class="nt">${esc(track.name)}</span><span class="npsub">${esc(album.name)} · ${esc(firstArtist(track))}</span></span></button>
+      ${open ? `<button class="xbtn" data-act="np-close" aria-label="Close">×</button>` : `<button class="btn small primary" data-act="np-album">Rank album</button>`}</div>
+      ${open ? `<div class="nprank">${tierRow(track)}<button class="btn small" data-act="np-album">Rank album</button></div>` : ''}`;
   } else if (connected && NP.scope && !LS.get('npNo')){
     html = `<span class="npmain" style="cursor:default"><span style="min-width:0"><span class="nplabel">Now playing</span><span class="npsub" style="white-space:normal">Let Rotation see what you’re playing to jump straight to that album.</span></span></span>
       <button class="btn small primary" data-act="np-allow">Allow</button><button class="xbtn" data-act="np-no" aria-label="Not now">×</button>`;
@@ -2801,6 +2809,13 @@ document.addEventListener('click', e => {
     setTier(it, cur === t ? null : t);
     renderSheet(); drawNowPlaying(); if (['rank','library','top'].includes(st.tab)) render();
   }
+  else if (a === 'np-song'){
+    if (!NP.item) return;
+    const tk = NP.item.track;
+    if (NP.open === tk.k){ st.add = null; st.sheet = null; st.vpick = null; st.snd = null; st.albumOpen = null; st.info = tk.k; st.infoRank = false; infoBusy = ''; renderSheet(); }
+    else { NP.open = tk.k; drawNowPlaying(); }
+  }
+  else if (a === 'np-close'){ NP.open = null; drawNowPlaying(); }
   else if (a === 'np-album'){ if (NP.item){ st.info = null; st.albumOpen = NP.item.album.id; renderSheet(); loadAlbum(NP.item.album.id).then(drawNowPlaying); } }
   else if (a === 'np-allow') login();
   else if (a === 'np-no'){ LS.set('npNo', true); drawNowPlaying(); }
