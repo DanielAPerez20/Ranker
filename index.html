@@ -325,7 +325,7 @@ nav button[aria-current=page] svg{stroke:url(#navgrad)}
 </head>
 <body>
 <header class="top">
-  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v46</small></span></span>
+  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v47</small></span></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button></span>
 </header>
 <main id="app"></main>
@@ -2281,7 +2281,7 @@ function styleBox(it){
   return out;
 }
 // Vibe page: split its songs into styles
-function styleSplitCard(v){
+function styleSplitCardStyle(v){
   if (v.songs.length < 2) return '';
   const groups = new Map();
   v.songs.forEach(s => { const o = styleOf(s), id = o ? o.s.id : '?'; if (!groups.has(id)) groups.set(id, []); groups.get(id).push(s); });
@@ -2297,6 +2297,48 @@ function styleSplitCard(v){
   return `<div class="vsound"><b>Styles in this vibe</b>
     <p class="note" style="margin:4px 0 8px">${known.length > 1 ? 'Your songs split into these styles. Make any of them its own vibe inside ' + esc(v.name) + '. Songs stay here too.' : 'All the songs Rotation could place are one style so far.'}</p>
     <ul class="fitlist">${rows}</ul>${unknown.length ? `<p class="note" style="margin:6px 0 0">Not sure yet: ${unknown.length} song${unknown.length === 1 ? '' : 's'}</p>` : ''}</div>`;
+}
+
+// Feel: how a song hits (hype, chill & melodic, moody, feel-good), from its sound
+const FEELS = [
+  {id:'hype', word:'Hype', desc:'High energy, hard-hitting', e:.85, v:.5},
+  {id:'chill', word:'Chill', desc:'Laid-back and melodic', e:.38, v:.45},
+  {id:'moody', word:'Moody', desc:'Darker and emotional', e:.6, v:.22},
+  {id:'good', word:'Feel-good', desc:'Upbeat and fun', e:.66, v:.75},
+];
+const FEEL_BY = Object.fromEntries(FEELS.map(f => [f.id, f]));
+function feelOf(it){
+  const x = it?.id ? featOf(it.id) : null;
+  if (!x || x.energy == null) return null;
+  const val = x.valence ?? .45;
+  return FEELS.map(f => [f, (x.energy - f.e) ** 2 * 1.4 + (val - f.v) ** 2]).sort((a, b) => a[1] - b[1])[0][0];
+}
+function feelName(f, v){
+  const n = v.name.trim(), words = n.split(/\s+/);
+  return words.length <= 2 && !FEELS.some(x => norm(n).startsWith(norm(x.word))) ? `${f.word} ${n.toLowerCase()}` : `${n} · ${f.word.toLowerCase()}`;
+}
+function feelSplitCard(v){
+  const groups = new Map(), unknown = [];
+  v.songs.forEach(x => { const f = feelOf(x); if (!f) unknown.push(x); else { if (!groups.has(f.id)) groups.set(f.id, []); groups.get(f.id).push(x); } });
+  const known = [...groups.entries()].sort((a, b) => b[1].length - a[1].length);
+  if (!known.length) return `<p class="note" style="margin:4px 0 0">Waiting on sound data for these songs to tell how each one feels…</p>`;
+  const kids = vibes().filter(x => x.parent === v.id);
+  const rows = known.map(([id, songs]) => {
+    const f = FEEL_BY[id], nm = feelName(f, v), kid = kids.find(k => norm(k.name) === norm(nm)), missing = kid ? songs.filter(x => !inVibe(kid, x)).length : songs.length;
+    return `<li><span class="fn"><b>${esc(nm)}</b><span class="note">${esc(f.desc)} · ${songs.length} song${songs.length === 1 ? '' : 's'}: ${esc(songs.slice(0, 3).map(x => x.name).join(', '))}${songs.length > 3 ? '…' : ''}</span></span>
+      ${kid ? (missing ? `<button class="btn small" data-act="feel-split" data-f="${id}">Add ${missing} to it</button>` : `<button class="btn small" data-act="v-open" data-id="${esc(kid.id)}">Open</button>`)
+        : `<button class="btn small" data-act="feel-split" data-f="${id}">Make a vibe</button>`}</li>`;
+  }).join('');
+  return `<p class="note" style="margin:4px 0 8px">Split ${esc(v.name)} by how the songs feel. Each one becomes a vibe inside ${esc(v.name)}, and the songs stay here too.</p>
+    <ul class="fitlist">${rows}</ul>${unknown.length ? `<p class="note" style="margin:6px 0 0">No sound data yet: ${unknown.length} song${unknown.length === 1 ? '' : 's'}</p>` : ''}`;
+}
+function styleSplitCard(v){
+  if (v.songs.length < 2) return '';
+  const mode = st.vsplit || 'feel';
+  const inner = mode === 'feel' ? feelSplitCard(v) : styleSplitCardStyle(v).replace(/^<div class="vsound"><b>Styles in this vibe<\/b>/, '').replace(/<\/div>$/, '');
+  return `<div class="vsound"><b>Split this vibe</b>
+    <div class="seg small" style="margin:8px 0 6px"><button data-act="vsplit" data-m="feel" aria-pressed="${mode === 'feel'}">By feel</button><button data-act="vsplit" data-m="style" aria-pressed="${mode === 'style'}">By style</button></div>
+    ${inner}</div>`;
 }
 
 /* ---------- organizing vibes: which vibe goes inside which ---------- */
@@ -3214,6 +3256,15 @@ document.addEventListener('click', e => {
   else if (a === 'vpick-new'){ const name = ($('#vpname')?.value || '').trim(); if (!name){ toast('Type a name first.'); return; }
     const v = {id:'v' + Date.now().toString(36) + rint(1e6).toString(36), name, color:VCOLORS[vibes().length % VCOLORS.length], parent:null, songs:[], nope:[], summary:[]};
     vibes().push(v); const it = itemOf(st.vpick); if (it) setInVibe(v, it, true); else { LS.set('lists', lists); markDirty(); } renderSheet(); toast(`Made ${name}`); }
+  else if (a === 'vsplit'){ st.vsplit = b.dataset.m; render(); }
+  else if (a === 'feel-split'){
+    const p = vibeById(st.vibeOpen), f = FEEL_BY[b.dataset.f]; if (!p || !f) return;
+    const songs = p.songs.filter(x => feelOf(x)?.id === f.id), nm = feelName(f, p);
+    let kid = vibes().find(x => x.parent === p.id && norm(x.name) === norm(nm));
+    if (kid){ songs.forEach(x => { if (!inVibe(kid, x)) kid.songs.push(slimTrack(x)); }); LS.set('lists', lists); markDirty(); }
+    else kid = makeVibe(nm, p.id, songs);
+    toast(`${vibePath(kid)}: ${kid.songs.length} song${kid.songs.length === 1 ? '' : 's'}`); render();
+  }
   else if (a === 'v-org'){ st.vorg = !st.vorg; render(); }
   else if (a === 'v-usepar'){ st.vedit.name = $('#vname')?.value ?? st.vedit.name; st.vedit.parent = b.dataset.id; st.vedit.newParent = null; renderSheet(); }
   else if (a === 'v-mkpar'){ st.vedit.name = $('#vname')?.value ?? st.vedit.name; st.vedit.newParent = st.vedit.newParent ? null : b.dataset.g; if (st.vedit.newParent) st.vedit.parent = ''; renderSheet(); }
