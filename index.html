@@ -349,7 +349,7 @@ nav button[aria-current=page] svg{stroke:url(#navgrad)}
 </head>
 <body>
 <header class="top">
-  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v52</small></span></span>
+  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v53</small></span></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="profbtn" id="signout" data-act="settings" aria-label="Profile and settings" hidden></button></span>
 </header>
 <main id="app"></main>
@@ -1218,6 +1218,7 @@ async function analyzeAudio(buf){
   let rmsSum = 0, cenSum = 0, hfSum = 0, flatSum = 0, frames = 0;
   const binHz = sr / N, hfBin = Math.floor(4000 / binHz);
   for (let f = 0; f < nF; f++){
+    if (f && f % 150 === 0) await new Promise(r => setTimeout(r, 0));  // let the screen respond while listening
     let e = 0;
     for (let i = 0; i < N; i++){ const v = x[f * H + i]; e += v * v; re[i] = v * win[i]; im[i] = 0; }
     rmsSum += Math.sqrt(e / N);
@@ -1236,6 +1237,7 @@ async function analyzeAudio(buf){
   const meanF = flux.reduce((a, b) => a + b, 0) / nF;
   const on = flux.map((v, i) => { let s = 0, c = 0; for (let j = Math.max(0, i - 8); j <= Math.min(nF - 1, i + 8); j++){ s += flux[j]; c++; } return Math.max(0, v - s / c); });
   const fps = sr / H; let best = 0, bestBpm = 120, ac0 = on.reduce((a, b) => a + b * b, 0) || 1;
+  await new Promise(r => setTimeout(r, 0));
   for (let bpm = 60; bpm <= 200; bpm += 0.5){
     const lag = fps * 60 / bpm, l0 = Math.floor(lag), fr = lag - l0; let s = 0;
     for (let i = 0; i + l0 + 1 < nF; i++) s += on[i] * (on[i + l0] * (1 - fr) + on[i + l0 + 1] * fr);
@@ -1328,7 +1330,7 @@ function applyRow(r){
   if (!r?.key) return;
   const f = r.features && (r.features.energy != null || r.features.tempo) ? {...r.features, src:r.feat_src || 'db'} : null;
   SINFO[r.key] = {g:r.genres || [], f, src:r.sources || [], done:!!r.complete, at:Date.parse(r.updated_at) || Date.now()};
-  SDBCOV = null;
+  if (SDBCOV) SDBCOV.at = 0;
   // Fill the main sound store too, unless it already has something better
   if (f && f.energy != null && r.track_id && FEAT){
     const cur = FEAT[r.track_id];
@@ -1395,8 +1397,12 @@ async function libraryFill(){
 let SDBCOV = null;
 function songDbCoverage(){
   if (!SINFO) return null;
-  if (SDBCOV && Date.now() - SDBCOV.at < 8000) return SDBCOV.v;
-  const v = songDbCoverage0(); SDBCOV = {at:Date.now(), v}; return v;
+  // Counting the whole library is slow, so do it after the page is drawn and show the last count meanwhile
+  if (!SDBCOV || (Date.now() - SDBCOV.at > 20000 && !SDBCOV.busy)){
+    const old = SDBCOV?.v || null; SDBCOV = {at:Date.now(), v:old, busy:true};
+    setTimeout(() => { const v = songDbCoverage0(); SDBCOV = {at:Date.now(), v}; if (st.tab === 'vibes' && !st.vibeOpen && JSON.stringify(v) !== JSON.stringify(old)) render(); }, 300);
+  }
+  return SDBCOV.v;
 }
 function songDbCoverage0(){
   const all = librarySongs(); let full = 0, some = 0;
@@ -1903,12 +1909,23 @@ function fillNeededGenres(){
   if (noIds.length) fillArtistNames(noIds.map(firstArtist));
 }
 const ANAMES = LS.get('anames', {});
+// Name → Spotify artist id, from an index built once (and rebuilt only when your saved items change)
+let NAMEIDX = null;
+function nameIndex(){
+  if (NAMEIDX && Date.now() - NAMEIDX.checked < 3000) return NAMEIDX.map;
+  if (NAMEIDX) NAMEIDX.checked = Date.now();
+  const ver = Object.keys(meta).length + ':' + ['short_term','medium_term','long_term'].map(r => st.top[r]?.artists?.length || 0).join(',');
+  if (NAMEIDX && NAMEIDX.ver === ver) return NAMEIDX.map;
+  const m = new Map();
+  for (const it of Object.values(meta)){ if (it?.type === 'artist' && it.id && it.name) m.set(norm(it.name), it.id); else (it?.artists || []).forEach(x => { if (x?.id && x.name && !m.has(norm(x.name))) m.set(norm(x.name), x.id); }); }
+  for (const r of ['short_term','medium_term','long_term']) (st.top[r]?.artists || []).forEach(a => { if (a?.id) m.set(norm(a.name), a.id); });
+  NAMEIDX = {ver, map:m, checked:Date.now()}; return m;
+}
 function artistIdByName(name){
   const k = norm(name); if (!k) return '';
   if (ANAMES[k]) return ANAMES[k];
-  for (const r of ['short_term','medium_term','long_term']){ const a = st.top[r]?.artists.find(x => norm(x.name) === k); if (a) return ANAMES[k] = a.id; }
-  for (const it of Object.values(meta)){ if (it?.type === 'artist' && norm(it.name) === k) return ANAMES[k] = it.id; const a = (it?.artists || []).find(x => x.id && norm(x.name) === k); if (a) return ANAMES[k] = a.id; }
-  return '';
+  const id = nameIndex().get(k); if (id) ANAMES[k] = id;
+  return id || '';
 }
 function nameGenres(name, id){
   const g = artistGenres(id || artistIdByName(name));
@@ -2322,19 +2339,29 @@ function soundFit(x, s){
   if (!parts.length) return null;
   return parts.reduce((t, p) => t + p[0] * p[1], 0) / parts.reduce((t, p) => t + p[1], 0);
 }
+const KWRE = new Map();
+const kwRe = k => { let r = KWRE.get(k); if (!r){ r = new RegExp('(^|[ -])' + k.replace(/[.*+?^${}()|[\]\\&]/g, '\\$&') + '($|[ -])'); KWRE.set(k, r); } return r; };
 function kwHit(gs, s){
   let best = 0;
   for (const g of gs) for (const k of s.kw){
     if (g === k) best = Math.max(best, 1 + k.length / 40);
-    else if (new RegExp('(^|[ -])' + k.replace(/[.*+?^${}()|[\]\\&]/g, '\\$&') + '($|[ -])').test(g)) best = Math.max(best, 0.75 + k.length / 40);
+    else if (g.includes(k) && kwRe(k).test(g)) best = Math.max(best, 0.75 + k.length / 40);
   }
   return best;
 }
 function songGenres(it){ return itemGenres(it).map(g => String(g).toLowerCase()); }
 // Best-guess style for a song: {s:style, how:'genre'|'sound', why:'…'} or null
+const STYLEC = new Map();
 function styleOf(it){
   if (!it || it.type !== 'track') return null;
   const gs = songGenres(it), x = songFeat(it);
+  const sig = sKey(it) + '|' + gs.join(',') + '|' + (x ? [x.tempo, x.energy, x.valence, x.danceability].join(',') : '');
+  const hit = STYLEC.get(sig); if (hit !== undefined) return hit;
+  const out = styleOf0(it, gs, x);
+  if (STYLEC.size > 20000) STYLEC.clear();
+  STYLEC.set(sig, out); return out;
+}
+function styleOf0(it, gs, x){
   const hits = STYLES.map(s => [s, kwHit(gs, s)]).filter(p => p[1] > 0);
   let cands, how;
   if (hits.length){ cands = hits.map(([s, k]) => [s, k * 3 + (soundFit(x, s) ?? 0.5) * 1.2]); how = 'genre'; }
