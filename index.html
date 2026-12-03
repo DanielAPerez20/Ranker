@@ -351,7 +351,7 @@ nav button[aria-current=page] svg{stroke:url(#navgrad)}
 </head>
 <body>
 <header class="top">
-  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v56</small></span></span>
+  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v57</small></span></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="profbtn" id="signout" data-act="settings" aria-label="Profile and settings" hidden></button></span>
 </header>
 <main id="app"></main>
@@ -2928,7 +2928,7 @@ function chatSheet(){
     const btns = (it && r.picks.length > 1 && missing.length > 1 ? `<button class="btn small primary" data-act="chat-all" data-i="${i}">Add to all ${missing.length}</button>` : '') + r.picks.map(v => it ? `<button class="btn small ${inVibe(v, it) ? '' : 'primary'}" data-act="fit-add" data-id="${esc(v.id)}" data-k="${esc(it.k)}">${inVibe(v, it) ? '✓ In ' : 'Add to '}${esc(v.name)}</button>`
         : `<button class="btn small" data-act="chat-open" data-id="${esc(v.id)}">Open ${esc(v.name)}</button>`).join('')
       + (r.make && !vibeByLooseName(r.make.name) ? `<button class="btn small primary" data-act="chat-make" data-i="${i}">Make “${esc(r.make.name)}”${r.make.parent ? ' inside ' + esc(r.make.parent.name) : ''}${it ? ' + add it' : ''}</button>` : '');
-    return `<div class="cb bot">${fmtChat(r.text)}${btns ? `<div class="actions" style="margin-top:8px">${btns}</div>` : ''}</div>`;
+    return `<div class="cb bot">${fmtChat(r.text || (r.picks.length ? 'Here’s where it fits:' : r.make ? 'I’d make a new vibe for it:' : '…'))}${btns ? `<div class="actions" style="margin-top:8px">${btns}</div>` : ''}</div>`;
   }).join('');
   const starters = it ? ['Where does this go?', 'It’s more chill than it sounds', 'Should this get its own vibe?']
     : ['Bouncy garage beat, heavy wobbly bass, kind of dark', 'Slow melodic rap, sad but you can still vibe to it', 'Acoustic, storytelling, windows-down country'];
@@ -2955,7 +2955,13 @@ async function chatSend(text){
       else if (/credit|billing|balance/i.test(msg)) msg = 'Your Anthropic account is out of credit. Add credit at console.anthropic.com.';
       throw new Error(msg);
     }
-    C.msgs.push({role:'assistant', content:String(data?.text || '…')});
+    let d = data;
+    if (typeof d === 'string'){ try{ d = JSON.parse(d); }catch{ d = {text:d}; } }
+    if (d instanceof Blob){ try{ d = JSON.parse(await d.text()); }catch{ d = {}; } }
+    if (d?.error) throw new Error(d.error);
+    const text = String(d?.text || '').trim();
+    if (!text) throw new Error('The vibe helper sent back an empty answer. Make sure the latest vibe-chat code is deployed in Supabase, then try again.');
+    C.msgs.push({role:'assistant', content:text});
   }catch(e){ C.err = e.message || 'Couldn’t reach the vibe helper.'; C.msgs.pop(); C.retry = text; }
   C.busy = false; if (st.chat === C){ renderSheet(); chatScroll(); }
 }

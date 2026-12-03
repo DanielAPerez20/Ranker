@@ -44,13 +44,20 @@ Deno.serve(async (req: Request) => {
   while (msgs.length && msgs[0].role !== 'user') msgs.shift();
   if (!msgs.length) return json({ error: 'Type a message first.' }, 400);
 
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: { 'x-api-key': KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: MODEL, max_tokens: 500, system: SYSTEM + '\n\n' + context, messages: msgs }),
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) return json({ error: j?.error?.message || 'Claude returned ' + r.status, status: r.status }, 502);
-  const text = (j.content ?? []).filter((c: any) => c.type === 'text').map((c: any) => c.text).join('').trim();
-  return json({ text, model: MODEL });
+  const ask = async (extra: Record<string, unknown>) => {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'x-api-key': KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({ model: MODEL, max_tokens: 1500, system: SYSTEM + '\n\n' + context, messages: msgs, ...extra }),
+    });
+    const j = await r.json().catch(() => ({}));
+    const text = (j.content ?? []).filter((c: any) => c.type === 'text').map((c: any) => c.text).join('').trim();
+    return { ok: r.ok, status: r.status, j, text };
+  };
+  let a = await ask({});
+  // Some models think before answering; if that used up the reply, ask again with thinking off
+  if (a.ok && !a.text) { const b = await ask({ thinking: { type: 'disabled' } }); if (b.ok && b.text) a = b; }
+  if (!a.ok) return json({ error: a.j?.error?.message || 'Claude returned ' + a.status, status: a.status }, 502);
+  if (!a.text) return json({ error: `Claude sent an empty reply (stop reason: ${a.j?.stop_reason ?? 'unknown'}, model: ${MODEL}).` }, 502);
+  return json({ text: a.text, model: MODEL });
 });
