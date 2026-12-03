@@ -314,8 +314,7 @@ body::after{content:"";position:fixed;z-index:-1;pointer-events:none;width:120vm
 .seg button[aria-pressed=true]{background:var(--grad);color:#fff}
 .card,.vcard,.vsound,.seg,.stylebox{background:var(--glass)}
 #npbar,nav#nav{background:var(--glass);-webkit-backdrop-filter:blur(14px) saturate(1.3);backdrop-filter:blur(14px) saturate(1.3)}
-/* Long lists: let the phone skip drawing rows that are off screen */
-.list>li,.alist>li,.olist>li{content-visibility:auto;contain-intrinsic-size:auto 72px}
+
 .subnav{background:color-mix(in srgb,var(--bg) 82%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
 .subnav button[aria-selected=true]{border-image:var(--grad) 1;border-bottom-width:3px}
 nav button[aria-current=page] svg{stroke:url(#navgrad)}
@@ -352,7 +351,7 @@ nav button[aria-current=page] svg{stroke:url(#navgrad)}
 </head>
 <body>
 <header class="top">
-  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v54</small></span></span>
+  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v55</small></span></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="profbtn" id="signout" data-act="settings" aria-label="Profile and settings" hidden></button></span>
 </header>
 <main id="app"></main>
@@ -1082,7 +1081,10 @@ const firstArtist = s => s.artists?.[0]?.name || String(s.sub || '').split(', ')
 const songKey = s => norm(s.name) + '|' + norm(firstArtist(s));
 function vibePath(v){ const p = v.parent && vibeById(v.parent); return p ? p.name + ' › ' + v.name : v.name; }
 function slimTrack(it){ return {type:'track', id:it.id, k:it.k, name:it.name, sub:it.sub, img:it.img || '', url:it.url || '', artists:(it.artists || []).map(a => ({id:a.id, name:a.name}))}; }
-function inVibe(v, it){ const sk = songKey(it); return v.songs.some(s => s.k === it.k || songKey(s) === sk); }
+// Which songs a vibe has, as a quick lookup (rebuilt only when its song list changes)
+const VKS = new WeakMap();
+function vkeys(v){ let c = VKS.get(v.songs); if (!c || c.n !== v.songs.length){ c = {n:v.songs.length, k:new Set(), sk:new Set()}; for (const s of v.songs){ c.k.add(s.k); c.sk.add(songKey(s)); } VKS.set(v.songs, c); } return c; }
+function inVibe(v, it){ const c = vkeys(v); return c.k.has(it.k) || c.sk.has(songKey(it)); }
 function setInVibe(v, it, on){
   let also = [];
   if (on && !inVibe(v, it)){ v.songs.push(slimTrack(it)); v.nope = (v.nope || []).filter(k => k !== it.k); }
@@ -2225,6 +2227,7 @@ function renderSheet(){
   let html = SBUF.innerHTML;
   const closeAct = (html.match(/class="scrim" data-act="([^"]+)"/) || [])[1] || 'close';
   html = html.replace(/(<div class="panel"[^>]*>)/, `$1<button class="xclose" data-act="${closeAct}" aria-label="Close">\u00d7</button>`);
+  if (real.querySelector('[data-dirty]')) real._last = '';  // a button was changed by hand: rebuild
   if (!real.hidden && real._last === html) return;
   const wasOpen = !real.hidden && !!real._last;
   const panel = real.querySelector('.panel'), top = panel ? panel.scrollTop : 0;
@@ -2704,8 +2707,6 @@ function viewVibe(v){
     <div class="vhead"><span class="vdot" style="background:${esc(v.color)};width:18px;height:18px"></span><h1 class="page-title" style="margin:0">${esc(v.name)}</h1></div>
     ${par ? `<p class="note" style="margin:4px 0 0">Inside ${esc(par.name)}</p>` : ''}
     ${vchips(v)}
-    ${vibeSoundCard(v)}
-    ${styleSplitCard(v)}
     <div class="actions" style="margin:16px 0 10px">
       <button class="btn primary" data-act="v-add-songs">Add songs</button>
       <button class="btn" data-act="v-spotify" ${st.vsaving ? 'disabled' : ''}>${st.vsaving ? 'Saving…' : v.spotifyId ? 'Update on Spotify' : 'Save to Spotify'}</button>
@@ -2714,6 +2715,8 @@ function viewVibe(v){
     ${msg}
     <h2 class="h2">Songs (${v.songs.length})</h2>
     ${songs}
+    ${vibeSoundCard(v)}
+    ${styleSplitCard(v)}
     <h2 class="h2" style="margin-top:34px">Suggested for ${esc(v.name)}</h2>
     ${sug}
   </section>`;
@@ -3435,11 +3438,14 @@ function render(){
   const connected = (CLOUD ? !!user : !!getCid()) && !!LS.get('tok');
   $('#nav').hidden = !connected; $('#signout').hidden = !connected; if (connected) profileBadge();
   const sbtn = $('#syncbtn'); if (sbtn) sbtn.hidden = !connected || !CLOUD || SYNC.state === 'idle';
-  if (!connected){ $('#app').innerHTML = viewSetup(); renderSheet(); return; }
+  if (!connected){ $('#app').innerHTML = viewSetup(); $('#app')._last = null; renderSheet(); return; }
   const curSec = secOf(st.tab);
   document.querySelectorAll('#nav button').forEach(b => b.dataset.sec === curSec ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   if (secOf(st.tab) === 'friends' && CLOUD && user && !FR.busy && (!FR.at || Date.now() - FR.at > 60e3)) setTimeout(() => loadFriends(), 0);
-  $('#app').innerHTML = subnav() + ({library:viewLibrary, top:viewTop, rank:viewRank, vibes:viewVibes, discover:viewDisc, updates:viewUpd, stats:viewStats, friends:viewFriends, recs:viewRecs}[st.tab] || viewTop)();
+  const appHtml = subnav() + ({library:viewLibrary, top:viewTop, rank:viewRank, vibes:viewVibes, discover:viewDisc, updates:viewUpd, stats:viewStats, friends:viewFriends, recs:viewRecs}[st.tab] || viewTop)();
+  // Only rebuild the page if something on it actually changed
+  const appEl = $('#app'); if (appEl.querySelector('[data-dirty]')) appEl._last = null;  // a button was changed by hand: rebuild
+  if (appEl._last !== appHtml){ appEl.innerHTML = appHtml; appEl._last = appHtml; }
   renderSheet();
   observeArt(); setTimeout(fillNeededGenres, 400);
   drawNowPlaying(); if (!NP.at) setTimeout(checkNowPlaying, 1500);
@@ -3457,7 +3463,7 @@ document.addEventListener('click', e => {
   else if (a === 'send'){ st.sendK = b.dataset.k; renderSheet(); if (!FR.at) loadFriends(); }
   else if (a === 'send-to'){
     const it = itemOf(st.sendK), note = ($('#recnote')?.value || '').trim(); if (!it) return;
-    b.disabled = true;
+    b.disabled = true; b.dataset.dirty = '1';
     sendRec(b.dataset.id, it, note).then(name => { toast('Sent to ' + name); st.sendK = null; renderSheet(); loadFriends(true); }).catch(e => { b.disabled = false; toast(e.message); });
   }
   else if (a === 'fr-open'){ st.friendOpen = b.dataset.id; st.frType = 'artist'; st.frVibe = null; st.frConfirm = null; render(); window.scrollTo(0, 0); }
@@ -3516,7 +3522,7 @@ document.addEventListener('click', e => {
   else if (a === 'settings'){ st.settings = true; renderSheet(); if (CLOUD && user && !LS.get('me')?.img) myIdentity().then(() => { profileBadge(); renderSheet(); }).catch(() => {}); }
   else if (a === 'theme'){ LS.set('theme', b.dataset.t); applyTheme(b.dataset.t); renderSheet(); }
   else if (a === 'go-songinfo'){ st.settings = false; renderSheet(); st.tab = 'vibes'; st.vibeOpen = null; render(); setTimeout(() => [...document.querySelectorAll('.card h2')].find(h => h.textContent === 'Song info')?.scrollIntoView({behavior:'smooth'}), 200); }
-  else if (a === 'upd-check'){ b.disabled = true; b.textContent = 'Checking…'; checkForUpdate(true).finally(() => { if (st.settings){ b.disabled = false; b.textContent = 'You have the latest version'; } }); }
+  else if (a === 'upd-check'){ b.disabled = true; b.dataset.dirty = '1'; b.textContent = 'Checking…'; checkForUpdate(true).finally(() => { if (st.settings){ b.disabled = false; b.textContent = 'You have the latest version'; } }); }
   else if (a === 'close' && st.chat){ st.chat = null; renderSheet(); }
   else if (a === 'chat'){ st.chat = {msgs:[], song:b.dataset.k || null, busy:false, err:''}; renderSheet(); setTimeout(() => $('#chatq')?.focus(), 60); }
   else if (a === 'chat-start'){ chatSend(b.dataset.t); }
@@ -3538,7 +3544,7 @@ document.addEventListener('click', e => {
     if (SYNC.state === 'error'){ st.syncSheet = true; renderSheet(); }
     else toast(SYNC.at ? 'Saved to your account ' + ago(new Date(SYNC.at).toISOString()) : 'Saved to your account');
   }
-  else if (a === 'sync-now'){ b.disabled = true; b.textContent = 'Syncing\u2026'; (async () => { let ok = false; try{ ok = await cloudPush(); if (ok) await within(cloudPull(), 30000); }catch(e){ setSync('error', friendlySyncError(e.message)); } st.syncSheet = SYNC.state === 'error'; renderSheet(); toast(ok ? 'Synced' : 'Still not saved'); })(); }
+  else if (a === 'sync-now'){ b.disabled = true; b.dataset.dirty = '1'; b.textContent = 'Syncing\u2026'; (async () => { let ok = false; try{ ok = await cloudPush(); if (ok) await within(cloudPull(), 30000); }catch(e){ setSync('error', friendlySyncError(e.message)); } st.syncSheet = SYNC.state === 'error'; renderSheet(); toast(ok ? 'Synced' : 'Still not saved'); })(); }
   else if (a === 'lib-more'){ st.libShow += 100; render(); }
   else if (a === 'lgenre'){ const g = b.dataset.g; st.libGenres = st.libGenres.includes(g) ? st.libGenres.filter(x => x !== g) : [...st.libGenres, g]; LS.set('libGenres', st.libGenres); st.libShow = 100; render(); }
   else if (a === 'lgenre-clear'){ st.libGenres = []; LS.set('libGenres', []); render(); }
@@ -3550,7 +3556,7 @@ document.addEventListener('click', e => {
   else if (a === 'imove'){ moveInTier(st.info, Number(b.dataset.dir)); render(); }
   else if (a === 'info-vibe'){ st.info = null; st.tab = 'vibes'; LS.set('tab', 'vibes'); st.vibeOpen = b.dataset.id; LS.set('vibeOpen', b.dataset.id); render(); window.scrollTo(0, 0); }
   else if (a === 'snd'){ st.snd = b.dataset.k; st.sndEdit = false; sndStat().then(renderSheet); renderSheet(); }
-  else if (a === 'snd-retry'){ const it = itemOf(st.snd); if (it?.id){ b.disabled = true; b.textContent = 'Checking…'; retrySound(it).finally(() => { LIBC = null; renderSheet(); if (st.tab === 'vibes') render(); }); } }
+  else if (a === 'snd-retry'){ const it = itemOf(st.snd); if (it?.id){ b.disabled = true; b.dataset.dirty = '1'; b.textContent = 'Checking…'; retrySound(it).finally(() => { LIBC = null; renderSheet(); if (st.tab === 'vibes') render(); }); } }
   else if (a === 'vs-edit'){ st.vsnd = st.vibeOpen; renderSheet(); }
   else if (a === 'vs-save' || a === 'vs-reset'){
     const v = vibeById(st.vsnd); if (!v) return;
@@ -3588,7 +3594,7 @@ document.addEventListener('click', e => {
     const v = {id:'v' + Date.now().toString(36) + rint(1e6).toString(36), name, color:VCOLORS[vibes().length % VCOLORS.length], parent:null, songs:[], nope:[], summary:[]};
     vibes().push(v); const it = itemOf(st.vpick); if (it) setInVibe(v, it, true); else { LS.set('lists', lists); markDirty(); } renderSheet(); toast(`Made ${name}`); }
   else if (a === 'sdb-now'){ SDB.off = false; libraryFill(); render(); }
-  else if (a === 'sdb-again'){ const it = itemOf(b.dataset.k); if (it){ b.disabled = true; b.textContent = 'Looking…'; SDB.off = false; songLookup([it], true).then(() => { renderSheet(); render(); }); } }
+  else if (a === 'sdb-again'){ const it = itemOf(b.dataset.k); if (it){ b.disabled = true; b.dataset.dirty = '1'; b.textContent = 'Looking…'; SDB.off = false; songLookup([it], true).then(() => { renderSheet(); render(); }); } }
   else if (a === 'vsplit'){ st.vsplit = b.dataset.m; render(); }
   else if (a === 'feel-split'){
     const p = vibeById(st.vibeOpen), f = FEEL_BY[b.dataset.f]; if (!p || !f) return;
