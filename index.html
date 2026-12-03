@@ -325,7 +325,7 @@ nav button[aria-current=page] svg{stroke:url(#navgrad)}
 </head>
 <body>
 <header class="top">
-  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v47</small></span></span>
+  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v48</small></span></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="linkbtn" id="signout" data-act="signout" hidden>Sign out</button></span>
 </header>
 <main id="app"></main>
@@ -713,7 +713,7 @@ const fmtDay = t => new Date(t).toLocaleDateString(undefined, {month:'short', da
 
 /* ---------- your account: saved in Supabase ---------- */
 let syncT;
-function markDirty(){ LS.set('dirty', true); if (!CLOUD || !user) return; setSync('saving'); clearTimeout(syncT); syncT = setTimeout(cloudPush, 600); }
+function markDirty(){ try{ if (lists?.vibes?.length && syncTree()) LS.set('lists', lists); }catch{} LS.set('dirty', true); if (!CLOUD || !user) return; setSync('saving'); clearTimeout(syncT); syncT = setTimeout(cloudPush, 600); }
 // Save status, shown next to Sign out so a failed save never goes unnoticed.
 const SYNC = {state:'idle', msg:'', at:0};
 const within = (p, ms = 20000) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
@@ -753,7 +753,7 @@ async function cloudPull(){
   LS.set('pulledAt', Date.now());
   const firstHere = !LS.get('synced_' + user.id), dirty = LS.get('dirty', false);
   if (data && !firstHere && !dirty){
-    ranks = data.ranks || {artist:[], album:[], track:[]}; meta = {...meta, ...(data.meta || {})}; lists = data.lists || {heard:[], nope:[]};
+    ranks = data.ranks || {artist:[], album:[], track:[]}; meta = {...meta, ...(data.meta || {})}; lists = data.lists || {heard:[], nope:[]}; try{ syncTree(); }catch{}
   } else if (data){
     // First time on this device, or changes made offline: keep both, the account wins on conflicts.
     for (const t of ['artist','album','track']){
@@ -761,7 +761,7 @@ async function cloudPull(){
       ranks[t] = [...srv, ...(ranks[t] || []).filter(r => !have.has(r.k))];
     }
     meta = {...meta, ...(data.meta || {})};
-    lists = {heard:[...new Set([...(data.lists?.heard || []), ...lists.heard])], nope:[...new Set([...(data.lists?.nope || []), ...lists.nope])], vibes:mergeVibes(data.lists?.vibes, lists.vibes), soundEdits:{...(data.lists?.soundEdits || {}), ...(lists.soundEdits || {})}, taste:((data.lists?.taste?.at || 0) >= (lists.taste?.at || 0) ? data.lists?.taste : lists.taste) || null};
+    lists = {heard:[...new Set([...(data.lists?.heard || []), ...lists.heard])], nope:[...new Set([...(data.lists?.nope || []), ...lists.nope])], vibes:mergeVibes(data.lists?.vibes, lists.vibes), soundEdits:{...(data.lists?.soundEdits || {}), ...(lists.soundEdits || {})}, taste:((data.lists?.taste?.at || 0) >= (lists.taste?.at || 0) ? data.lists?.taste : lists.taste) || null}; try{ syncTree(); }catch{}
   }
   LS.set('ranks', ranks); LS.set('meta', meta); LS.set('lists', lists);
   if (!data || firstHere || dirty) await cloudPush(); else { LS.set('synced_' + user.id, true); setSync('saved'); }
@@ -1057,9 +1057,29 @@ function vibePath(v){ const p = v.parent && vibeById(v.parent); return p ? p.nam
 function slimTrack(it){ return {type:'track', id:it.id, k:it.k, name:it.name, sub:it.sub, img:it.img || '', url:it.url || '', artists:(it.artists || []).map(a => ({id:a.id, name:a.name}))}; }
 function inVibe(v, it){ const sk = songKey(it); return v.songs.some(s => s.k === it.k || songKey(s) === sk); }
 function setInVibe(v, it, on){
+  let also = [];
   if (on && !inVibe(v, it)){ v.songs.push(slimTrack(it)); v.nope = (v.nope || []).filter(k => k !== it.k); }
-  if (!on){ const sk = songKey(it); v.songs = v.songs.filter(s => s.k !== it.k && songKey(s) !== sk); }
-  LS.set('lists', lists); markDirty();
+  if (!on){
+    // Taking a song out of a vibe also takes it out of the vibes inside it
+    const sk = songKey(it), drop = x => { const had = inVibe(x, it); x.songs = x.songs.filter(s => s.k !== it.k && songKey(s) !== sk); return had; };
+    drop(v); also = vibes().filter(x => x !== v && isDescendant(x, v.id) && drop(x)).map(x => x.name);
+  }
+  syncTree(); LS.set('lists', lists); markDirty();
+  return also;
+}
+// A song in a vibe is also in every vibe that vibe sits inside
+function syncTree(){
+  let added = 0;
+  for (const v of vibes()){
+    if (!v.parent) continue;
+    const seenIds = new Set([v.id]); let p = vibeById(v.parent);
+    while (p && !seenIds.has(p.id)){
+      seenIds.add(p.id);
+      for (const s of v.songs) if (!inVibe(p, s)){ p.songs.push(s); p.nope = (p.nope || []).filter(k => k !== s.k); added++; }
+      p = p.parent ? vibeById(p.parent) : null;
+    }
+  }
+  return added;
 }
 function isDescendant(v, ofId){ let p = v; const seenIds = new Set(); while (p && p.parent && !seenIds.has(p.id)){ seenIds.add(p.id); if (p.parent === ofId) return true; p = vibeById(p.parent); } return false; }
 function mergeVibes(server, local){
@@ -3299,7 +3319,7 @@ document.addEventListener('click', e => {
   else if (a === 'v-back'){ st.vibeOpen = null; LS.set('vibeOpen', null); st.vmsg = null; render(); }
   else if (a === 'v-add-songs'){ st.sheet = null; st.add = {vibeId:st.vibeOpen, type:'track', q:'', remote:[]}; renderSheet(); setTimeout(() => $('#addq')?.focus(), 50);
     for (const r of ['medium_term','short_term','long_term']) if (!st.top[r]) loadTop(r).then(renderAddResults).catch(() => {}); }
-  else if (a === 'v-rm'){ const v = vibeById(st.vibeOpen), it = v?.songs.find(s => s.k === b.dataset.k); if (it){ setInVibe(v, it, false); render(); toast('Removed'); } }
+  else if (a === 'v-rm'){ const v = vibeById(st.vibeOpen), it = v?.songs.find(s => s.k === b.dataset.k); if (it){ const also = setInVibe(v, it, false); render(); toast(also.length ? `Removed here and from ${also.join(', ')}` : 'Removed'); } }
   else if (a === 'v-sug-add' || a === 'v-sug-no'){
     const v = vibeById(st.vibeOpen), S = st.vsug[v?.id], it = itemOf(b.dataset.k); if (!v || !it) return;
     if (a === 'v-sug-add'){ setInVibe(v, it, true); toast(`Added to ${v.name}`); }
@@ -3424,6 +3444,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('focus', checkForUpdate);
 (async () => {
   try{ await handleCallback(); }catch(e){ st.authErr = e.message; }
+  try{ if (syncTree()) LS.set('lists', lists); }catch{}
   if (CLOUD){
     user = (await restoreSession())?.user || null;
     sb.auth.onAuthStateChange((ev, sess) => {
