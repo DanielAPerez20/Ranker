@@ -354,12 +354,17 @@ nav button[aria-current=page] svg{stroke:url(#navgrad)}
 .fitw{font-weight:700;color:var(--ink)}
 .fitw.great{color:var(--accent)}
 .fitnone{display:flex;flex-direction:column;gap:2px;padding:10px 12px;margin-bottom:8px;border-radius:14px;border:1px dashed var(--accent)}
+.vrow{position:relative}
+.vrow .vcard{padding:11px 64px 11px 14px;margin-bottom:8px;width:100%}
+.vrow .vcard.child{background:color-mix(in srgb,var(--surface) 70%,transparent)}
+.vtog{position:absolute;right:10px;top:50%;transform:translateY(calc(-50% - 4px));display:inline-flex;align-items:center;gap:4px;height:32px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:700 13px "Bricolage Grotesque",sans-serif;cursor:pointer}
+.vtog[aria-expanded=true]{background:var(--grad);color:#fff;border-color:transparent}
 </style>
 <script>try{const t=JSON.parse(localStorage.getItem('rot_theme')||'"auto"');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch{}</script>
 </head>
 <body>
 <header class="top">
-  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v60</small></span></span>
+  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v61</small></span></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="profbtn" id="signout" data-act="settings" aria-label="Profile and settings" hidden></button></span>
 </header>
 <main id="app"></main>
@@ -2664,6 +2669,23 @@ function coverageCard(){
     <ol class="mini" style="margin-top:10px">${row('var(--accent)', 'ReccoBeats', c.recco, total)}${row('var(--A)', 'Other music databases', c.db, total)}${row('var(--B)', 'Estimated from a preview', c.preview, total)}${row('var(--C)', 'AI estimate', c.ai, total)}${row('var(--S)', 'Tempo only', c.deezer, total)}${row('var(--line)', 'Still missing', c.none, total)}</ol>` : ''}
     <p class="note" style="margin:12px 0 0">Info from ReccoBeats, MusicBrainz, Wikidata, AcousticBrainz, Discogs, Deezer, Apple, FreqBlog and <a href="https://getsongbpm.com" target="_blank" rel="noopener">GetSongBPM</a>.</p></div>`;
 }
+// Vibes list: child vibes stay folded under their parent until you open them
+function vibeListHtml(tree){
+  const exp = new Set(LS.get('vexp', [])), kidsOf = id => vibes().filter(x => x.parent === id);
+  const shown = ([v]) => { let p = v.parent && vibeById(v.parent); const seenP = new Set(); while (p && !seenP.has(p.id)){ seenP.add(p.id); if (!exp.has(p.id)) return false; p = p.parent && vibeById(p.parent); } return true; };
+  const anyKids = tree.some(([v]) => kidsOf(v.id).length);
+  const head = anyKids ? `<div class="ghead" style="margin:0 0 8px"><b>${vibes().filter(v => !v.parent || !vibeById(v.parent)).length} vibes</b><button class="linkbtn" data-act="v-expall">${exp.size ? 'Fold all' : 'Open all'}</button></div>` : '';
+  return head + tree.filter(shown).map(([v, d]) => {
+    const kids = kidsOf(v.id), open = exp.has(v.id), ind = Math.min(d, 3) * 18;
+    return `<div class="vrow" style="margin-left:${ind}px">
+      <button class="vcard${d ? ' child' : ''}" data-act="v-open" data-id="${esc(v.id)}">
+        <span class="vdot" style="background:${esc(v.color)}"></span>
+        <span><span class="name" style="display:block">${esc(v.name)}</span><span class="sub">${v.songs.length} song${v.songs.length === 1 ? '' : 's'}${kids.length ? ` · ${kids.length} vibe${kids.length === 1 ? '' : 's'} inside` : ''}${v.spotifyId ? ' · on Spotify' : ''}</span></span>
+        <span class="chev" aria-hidden="true">${kids.length ? '' : '›'}</span></button>
+      ${kids.length ? `<button class="vtog" data-act="v-exp" data-id="${esc(v.id)}" aria-expanded="${open}" aria-label="${open ? 'Hide' : 'Show'} the vibes inside ${esc(v.name)}">${kids.length}<span aria-hidden="true">${open ? '▴' : '▾'}</span></button>` : ''}
+    </div>`;
+  }).join('');
+}
 function viewVibes(){
   if (st.vibeOpen && vibeById(st.vibeOpen)) return viewVibe(vibeById(st.vibeOpen));
   const tree = vibesTree();
@@ -2671,10 +2693,7 @@ function viewVibes(){
     <h1 class="page-title">Vibes</h1>
     <p class="lede">Group your songs by mood. A song can be in as many vibes as you like, and each vibe suggests more songs that fit.</p>
     <div class="actions" style="margin-bottom:18px"><button class="btn primary" data-act="v-new">+ New vibe</button><button class="btn" data-act="chat">💬 Vibe helper</button>${tree.length > 1 ? `<button class="btn" data-act="v-org" aria-pressed="${!!st.vorg}">${st.vorg ? 'Done organizing' : 'Organize'}</button>` : ''}</div>
-    ${st.vorg && tree.length > 1 ? organizeView() : tree.length ? tree.map(([v, d]) => `<button class="vcard" data-act="v-open" data-id="${esc(v.id)}" style="margin-left:${Math.min(d, 3) * 22}px;width:calc(100% - ${Math.min(d, 3) * 22}px)">
-        <span class="vdot" style="background:${esc(v.color)}"></span>
-        <span><span class="name" style="display:block">${esc(v.name)}</span><span class="sub">${v.songs.length} song${v.songs.length === 1 ? '' : 's'}${v.spotifyId ? ' · on Spotify' : ''}</span>${vchips(v)}</span>
-        <span class="chev" aria-hidden="true">›</span></button>`).join('')
+    ${st.vorg && tree.length > 1 ? organizeView() : tree.length ? vibeListHtml(tree)
       : `<p class="muted">No vibes yet. Make one like “Chill rap” or “Poker hype,” then add songs from here or with the ＋ button on any song in Top or Stats.</p>`}
     ${coverageCard()}
   </section>`;
@@ -3683,6 +3702,8 @@ document.addEventListener('click', e => {
     else kid = makeVibe(nm, p.id, songs);
     toast(`${vibePath(kid)}: ${kid.songs.length} song${kid.songs.length === 1 ? '' : 's'}`); render();
   }
+  else if (a === 'v-exp'){ const e = new Set(LS.get('vexp', [])); e.has(b.dataset.id) ? e.delete(b.dataset.id) : e.add(b.dataset.id); LS.set('vexp', [...e]); render(); }
+  else if (a === 'v-expall'){ const e = LS.get('vexp', []); LS.set('vexp', e.length ? [] : vibes().filter(v => vibes().some(x => x.parent === v.id)).map(v => v.id)); render(); }
   else if (a === 'v-org'){ st.vorg = !st.vorg; render(); }
   else if (a === 'v-usepar'){ st.vedit.name = $('#vname')?.value ?? st.vedit.name; st.vedit.parent = b.dataset.id; st.vedit.newParent = null; renderSheet(); }
   else if (a === 'v-mkpar'){ st.vedit.name = $('#vname')?.value ?? st.vedit.name; st.vedit.newParent = st.vedit.newParent ? null : b.dataset.g; if (st.vedit.newParent) st.vedit.parent = ''; renderSheet(); }
