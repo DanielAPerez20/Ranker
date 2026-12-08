@@ -359,12 +359,13 @@ nav button[aria-current=page] svg{stroke:url(#navgrad)}
 .vrow .vcard.child{background:color-mix(in srgb,var(--surface) 70%,transparent)}
 .vtog{position:absolute;right:10px;top:50%;transform:translateY(calc(-50% - 4px));display:inline-flex;align-items:center;gap:4px;height:32px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:700 13px "Bricolage Grotesque",sans-serif;cursor:pointer}
 .vtog[aria-expanded=true]{background:var(--grad);color:#fff;border-color:transparent}
+.exportbox{width:100%;height:42vh;resize:vertical;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg);color:var(--ink);font:13px/1.45 ui-monospace,Menlo,monospace}
 </style>
 <script>try{const t=JSON.parse(localStorage.getItem('rot_theme')||'"auto"');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch{}</script>
 </head>
 <body>
 <header class="top">
-  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v62</small></span></span>
+  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v63</small></span></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="profbtn" id="signout" data-act="settings" aria-label="Profile and settings" hidden></button></span>
 </header>
 <main id="app"></main>
@@ -2265,6 +2266,7 @@ function renderSheet(){
 function drawSheet(){
   if (st.albumOpen && !st.sendK){ const el = SBUF; el.hidden = false; el.innerHTML = albumSheet(); return; }
   if (st.sendK){ const el = SBUF; el.hidden = false; el.innerHTML = sendSheet(); return; }
+  if (st.exportText != null){ const el = SBUF; el.hidden = false; el.innerHTML = exportSheet(); return; }
   if (st.settings){ const el = SBUF; el.hidden = false; el.innerHTML = settingsSheet(); return; }
   if (st.chat){ const el = SBUF; el.hidden = false; el.innerHTML = chatSheet(); setTimeout(chatScroll, 0); return; }
   if (st.vsnd){ const el = SBUF; el.hidden = false; el.innerHTML = vibeSoundSheet(); return; }
@@ -2928,6 +2930,55 @@ function profileBadge(){
   const html = img ? `<img src="${esc(img)}" alt="">` : `<span>${esc(String(name).trim().charAt(0).toUpperCase() || '?')}</span>`;
   if (b._h !== html){ b._h = html; b.innerHTML = html; }
 }
+// A plain-text summary of your vibes, rankings and listening, to paste into a chat with Claude
+function exportForClaude(){
+  const tierK = new Map(), tierSK = new Map();
+  ranks.track.forEach(r => { tierK.set(r.k, r.t); const m = meta[r.k]; if (m) tierSK.set(songKey(m), r.t); });
+  const tag = x => { const t = tierK.get(x.k) || tierSK.get(songKey(x)), o = styleOf(x); const bits = [t, o?.s.name].filter(Boolean); return bits.length ? ` [${bits.join(' · ')}]` : ''; };
+  const song = x => `${x.name} – ${x.sub || firstArtist(x)}${tag(x)}`;
+  const L = [];
+  L.push(`ROTATION EXPORT · ${new Date().toLocaleDateString()}`);
+  L.push('[tier] = my S–D ranking, then the style Rotation guessed. A song in a vibe inside another vibe is in both.', '');
+  const tree = vibesTree();
+  L.push(`VIBES (${vibes().length})`);
+  if (!tree.length) L.push('(none yet)');
+  tree.forEach(([v, d]) => {
+    const kids = new Set(vibes().filter(x => x.parent === v.id).flatMap(x => x.songs.map(songKey)));
+    const own = v.songs.filter(x => !kids.has(songKey(x)));  // songs only here, not already listed in a vibe inside it
+    L.push(`${'  '.repeat(d)}- ${v.name} (${v.songs.length} songs${kids.size ? `, ${own.length} not in a vibe inside it` : ''})${own.length ? ': ' + own.map(song).join('; ') : ''}`);
+  });
+  L.push('', 'RANKINGS');
+  [['track', 'Songs'], ['artist', 'Artists'], ['album', 'Albums']].forEach(([type, label]) => {
+    const arr = ranks[type]; if (!arr.length) return;
+    L.push(`${label} (${arr.length}):`);
+    TIERS.forEach(t => { const its = arr.filter(r => r.t === t).map(r => meta[r.k]).filter(Boolean); if (its.length) L.push(`  ${t}: ${its.map(it => type === 'track' ? `${it.name} – ${it.sub || firstArtist(it)}` : type === 'album' ? `${it.name} – ${it.sub || ''}` : it.name).join('; ')}`); });
+  });
+  if (PL && PL.length){
+    const D = libData();
+    L.push('', `LISTENING HISTORY (${PL.length.toLocaleString()} plays)`);
+    L.push('Top artists: ' + D.artistList.slice().sort((a, b) => b.ms - a.ms).slice(0, 30).map(a => `${a.name} (${fmtDur(a.ms)})`).join('; '));
+    L.push('Most played songs: ' + D.songList.slice(0, 50).map(e => `${e.name} – ${e.sub} (${e.c})`).join('; '));
+    const inAny = new Set(vibes().flatMap(v => v.songs.map(songKey)));
+    const loose = D.songList.filter(e => { const it = songItem(e); return !inAny.has(songKey(it)) && !tierK.has(it.k) && !tierSK.has(songKey(it)); }).slice(0, 60);
+    if (loose.length) L.push('Most played songs not ranked or in any vibe yet: ' + loose.map(e => `${e.name} – ${e.sub} (${e.c})`).join('; '));
+  }
+  return L.join('\n');
+}
+function exportSheet(){
+  const text = st.exportText || '';
+  return `<div class="scrim" data-act="close"></div>
+  <div class="panel" role="dialog" aria-modal="true" aria-label="Your data for Claude">
+    <h2 style="font-size:24px;margin-bottom:6px">Your data for Claude</h2>
+    <p class="note" style="margin:0 0 10px">${st.exportCopied ? '✓ Copied. Paste it into your chat with Claude.' : 'Tap Copy, then paste it into your chat with Claude.'} About ${Math.round(text.split(/\s+/).length / 100) * 100} words.</p>
+    <textarea id="exporttext" class="exportbox" readonly>${esc(text)}</textarea>
+    <div class="sh-row"><button class="btn primary" data-act="export-copy">Copy</button><button class="btn" data-act="close">Done</button></div>
+  </div>`;
+}
+async function copyText(t){
+  try{ await navigator.clipboard.writeText(t); return true; }catch{}
+  const ta = $('#exporttext'); if (ta){ ta.focus(); ta.select(); try{ return document.execCommand('copy'); }catch{} }
+  return false;
+}
 function settingsSheet(){
   const me = LS.get('me'), m = user?.user_metadata || {}, theme = LS.get('theme', 'auto');
   const name = me?.name || m.full_name || m.name || 'You', img = me?.img || m.avatar_url || '';
@@ -2942,6 +2993,9 @@ function settingsSheet(){
     <div class="grp">Your data</div>
     <p style="margin:0 0 8px">${esc(sync)}</p>
     <div class="sh-row" style="margin-top:0">${CLOUD ? '<button class="btn small" data-act="sync-now">Sync now</button>' : ''}<button class="btn small" data-act="go-songinfo">Song info</button></div>
+    <div class="grp">Get help from Claude</div>
+    <p class="note" style="margin:0 0 8px">Copies your vibes, rankings and listening as text you can paste into a chat with Claude.</p>
+    <div class="sh-row" style="margin-top:0"><button class="btn small primary" data-act="export">Copy my data for Claude</button></div>
     <div class="grp">App</div>
     <p class="note" style="margin:0 0 8px">Rotation ${esc($('.brand small')?.textContent || '')}</p>
     <div class="sh-row" style="margin-top:0"><button class="btn small" data-act="upd-check">Check for update</button></div>
@@ -3619,6 +3673,10 @@ document.addEventListener('click', e => {
   }
   else if (a === 'close' && st.albumOpen && st.sendK){ st.sendK = null; renderSheet(); }
   else if (a === 'close' && st.albumOpen && st.info){ st.albumOpen = null; renderSheet(); }
+  else if (a === 'close' && st.exportText != null){ st.exportText = null; st.exportCopied = false; renderSheet(); }
+  else if (a === 'export'){ b.disabled = true; b.dataset.dirty = '1'; b.textContent = 'Getting it ready…';
+    (PL ? Promise.resolve() : loadPlays().catch(() => {})).then(async () => { await sinfoCache().catch(() => {}); st.exportText = exportForClaude(); st.exportCopied = await copyText(st.exportText); renderSheet(); }); }
+  else if (a === 'export-copy'){ copyText(st.exportText || '').then(ok => { st.exportCopied = ok; renderSheet(); toast(ok ? 'Copied' : 'Select the text and copy it'); }); }
   else if (a === 'close' && st.settings){ st.settings = false; renderSheet(); }
   else if (a === 'settings'){ st.settings = true; renderSheet(); if (CLOUD && user && !LS.get('me')?.img) myIdentity().then(() => { profileBadge(); renderSheet(); }).catch(() => {}); }
   else if (a === 'theme'){ LS.set('theme', b.dataset.t); applyTheme(b.dataset.t); renderSheet(); }
