@@ -364,7 +364,7 @@ nav button[aria-current=page] svg{stroke:url(#navgrad)}
 </head>
 <body>
 <header class="top">
-  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v61</small></span></span>
+  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v62</small></span></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="profbtn" id="signout" data-act="settings" aria-label="Profile and settings" hidden></button></span>
 </header>
 <main id="app"></main>
@@ -2471,7 +2471,16 @@ const fitWord = p => p >= 70 ? 'Great fit' : p >= 50 ? 'Good fit' : 'Could work'
 // New vibes to suggest for a song that doesn't fit anything yet
 function newVibeIdeas(it){
   const me = styleOf(it), f = feelOf(it), out = [], seenN = new Set();
-  if (!me) return out;
+  if (!me){
+    // Genre unknown: suggest mood vibes, which work across genres
+    const x = songFeat(it); if (!f || !x) return out;
+    const mood = {hype:['Hype', 'High energy, for when you want to go'], chill:['Chill vibes', 'Laid-back songs for winding down'], moody:['Moody / late night', 'Darker, emotional songs'], good:['Feel-good', 'Upbeat songs that put you in a good mood']}[f.id];
+    const addM = (name, why) => { if (!vibeByLooseName(name) && !seenN.has(norm(name))){ seenN.add(norm(name)); out.push({name, why:why + ' · any genre', parent:null, makeGroup:null}); } };
+    addM(...mood);
+    if ((x.acousticness ?? 0) > 0.6) addM('Acoustic', 'Guitars and stripped-back songs');
+    else if ((x.danceability ?? 0) > 0.75 && (x.energy ?? 0) > 0.65) addM('Dance', 'Made to move to');
+    return out;
+  }
   const group = me.s.par, gv = groupVibe(group);
   const add = (name, why) => { const k = norm(name); if (seenN.has(k) || vibeByLooseName(name)) return; seenN.add(k);
     const top = norm(name) === norm(group);
@@ -2504,8 +2513,8 @@ function styleBox(it){
     if (best.f.pct < 60 && ideas.length) out += `<p class="note" style="margin:10px 0 6px">Or start a new vibe</p><ul class="fitlist">${idea(ideas[0])}</ul>`;
   } else {
     out += `<div class="fitnone"><b>${vibes().length ? 'This doesn’t sound like any of your vibes yet.' : 'You don’t have any vibes yet.'}</b>
-      ${ideas.length ? `<span class="note">Start one for it:</span>` : `<span class="note">Rotation doesn’t know this song’s genre yet, so it can’t suggest a new vibe on its own.</span>
-        <div class="sh-row" style="margin-top:8px"><button class="btn small primary" data-act="chat" data-k="${esc(it.k)}">💬 Ask the vibe helper</button></div>`}</div>`;
+      <span class="note">${ideas.length ? (me ? 'Start one for it:' : 'Rotation doesn’t know its genre yet, so here are mood vibes that fit its sound:') : 'Rotation doesn’t know this song’s genre or sound yet.'}</span>
+      ${me ? '' : `<div class="sh-row" style="margin-top:8px"><button class="btn small" data-act="chat" data-k="${esc(it.k)}">💬 Ask the vibe helper</button></div>`}</div>`;
     if (ideas.length) out += `<ul class="fitlist">${ideas.map(idea).join('')}</ul>`;
     if (best) out += `<p class="note" style="margin:10px 0 6px">Closest one you have</p><ul class="fitlist">${row(best)}</ul>`;
   }
@@ -3046,7 +3055,8 @@ function vibePickSheet(){
   return `<div class="scrim" data-act="close"></div>
   <div class="panel" role="dialog" aria-modal="true" aria-label="Add ${esc(it.name)} to vibes">
     <div class="sh-head">${art(it)}<div>${nameHtml(it)}<div class="sub">${esc(it.sub)}</div></div></div>
-    ${(() => { const me = styleOf(it); return me ? `<p class="note" style="margin:8px 0 0">Style: <b>${esc(me.s.name)}</b></p>` : ''; })()}
+    ${(() => { const me = styleOf(it), ideas = newVibeIdeas(it).slice(0, 2); return (me ? `<p class="note" style="margin:8px 0 0">Style: <b>${esc(me.s.name)}</b></p>` : '')
+      + (ideas.length ? `<div class="grp">Start a new vibe for it</div><div class="chips">${ideas.map(x => `<button class="chip" data-act="nv-make" data-k="${esc(it.k)}" data-n="${esc(x.name)}" data-p="${x.parent ? esc(x.parent.id) : ''}" data-g="${esc(x.makeGroup || '')}">+ ${esc(x.name)}${x.parent ? ' <span class="muted" style="font-weight:500">in ' + esc(x.parent.name) + '</span>' : x.makeGroup ? ' <span class="muted" style="font-weight:500">in new ' + esc(x.makeGroup) + '</span>' : ''}</button>`).join('')}</div>` : ''); })()}
     <div class="grp">Add to vibes</div>
     ${(() => { const F = new Map(fitList(it).map(o => [o.v.id, o.f.pct])), top = Math.max(0, ...F.values()); return vibesTree().map(([v, d]) => { const on = inVibe(v, it), p = F.get(v.id); return `<button class="vtoggle" data-act="vpick-toggle" data-id="${esc(v.id)}" style="padding-left:${Math.min(d, 3) * 18}px">
       <span class="vdot" style="background:${esc(v.color)}"></span><span class="name">${esc(v.name)}${p != null && p >= 30 ? ` <span class="fitpct${p === top ? ' best' : ''}">${p === top ? 'Best fit · ' : ''}${p}%</span>` : ''}</span><span class="check ${on ? 'on' : ''}">${on ? '✓' : ''}</span></button>`; }).join(''); })() || '<p class="muted">No vibes yet. Make your first one below.</p>'}
