@@ -257,7 +257,7 @@ nav button[aria-current=page]{color:var(--accent)}
 .fitlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .fitlist li{display:flex;align-items:center;gap:10px;min-width:0}
 .fitlist .fn{flex:1;min-width:0;display:flex;flex-direction:column}
-.fitlist .fn .note{margin:0;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fitlist .fn .note{margin:2px 0 0;font-size:12.5px;line-height:1.35}
 .fitlist .fp{font-weight:800;color:var(--accent);font-size:14px}
 .fitpct{font-size:12px;font-weight:700;color:var(--muted);margin-left:6px}
 .fitpct.best{color:var(--accent)}
@@ -349,12 +349,17 @@ nav button[aria-current=page] svg{stroke:url(#navgrad)}
 .chips.row{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin-left:-16px;margin-right:-16px;padding:2px 16px 6px;-webkit-mask:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 28px),transparent);mask:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 28px),transparent)}
 .chips.row::-webkit-scrollbar{display:none}
 .chips.row .chip{flex:none}
+.fitlist li.fitbest{padding:10px 12px;border-radius:14px;background:color-mix(in srgb,var(--accent) 9%,var(--surface));border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line))}
+.fitlist li.fitbest .fn b{font-size:16px}
+.fitw{font-weight:700;color:var(--ink)}
+.fitw.great{color:var(--accent)}
+.fitnone{display:flex;flex-direction:column;gap:2px;padding:10px 12px;margin-bottom:8px;border-radius:14px;border:1px dashed var(--accent)}
 </style>
 <script>try{const t=JSON.parse(localStorage.getItem('rot_theme')||'"auto"');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch{}</script>
 </head>
 <body>
 <header class="top">
-  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v58</small></span></span>
+  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v59</small></span></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="profbtn" id="signout" data-act="settings" aria-label="Profile and settings" hidden></button></span>
 </header>
 <main id="app"></main>
@@ -2451,23 +2456,46 @@ function makeVibe(name, parent, songs){
   return v;
 }
 // Info popup: what style the song is and which of your vibes it fits
+const fitWord = p => p >= 70 ? 'Great fit' : p >= 50 ? 'Good fit' : 'Could work';
+// New vibes to suggest for a song that doesn't fit anything yet
+function newVibeIdeas(it){
+  const me = styleOf(it), f = feelOf(it), out = [], seenN = new Set();
+  if (!me) return out;
+  const group = me.s.par, gv = groupVibe(group);
+  const add = (name, why) => { const k = norm(name); if (seenN.has(k) || vibeByLooseName(name)) return; seenN.add(k);
+    const top = norm(name) === norm(group);
+    out.push({name, why, parent:top ? null : gv, makeGroup:!top && !gv ? group : null}); };
+  if (norm(me.s.name) !== norm(group)) add(me.s.name, me.s.desc);
+  if (f) add(`${f.word} ${group.toLowerCase()}`, `${f.desc} ${group.toLowerCase()}`);
+  if (!gv) add(group, `A home for all your ${group.toLowerCase()}`);
+  return out.slice(0, 3);
+}
+// Song popup: its style, then where it goes in your vibes
 function styleBox(it){
   if (it.type !== 'track') return '';
   const me = styleOf(it);
-  const fits = fitList(it).filter(o => o.f.pct >= 30).slice(0, 3);
-  const best = fits[0];
   let out = `<div class="grp">Style</div>`;
   out += me ? `<div class="stylebox"><b>${esc(me.s.name)}</b><span class="note">${esc(me.s.desc)}${me.why ? ' · ' + esc(me.why) : ''}${me.how === 'sound' ? ' · guessed from its sound' : ''}</span></div>`
     : `<p class="note" style="margin:0">Not sure yet. Rotation needs this song’s genre or sound to tell.</p>`;
-  if (vibes().length){
-    out += `<div class="grp">Best fit in your vibes</div>`;
-    out += fits.length ? `<ul class="fitlist">${fits.map(({v, f}) => { const on = inVibe(v, it); return `<li><span class="vdot" style="background:${esc(v.color)}"></span><span class="fn"><b>${esc(vibePath(v))}</b>${f.why ? `<span class="note">${esc(f.why)}</span>` : ''}</span><span class="fp">${f.pct}%</span>
-      <button class="btn small ${on ? '' : 'primary'}" data-act="fit-add" data-id="${esc(v.id)}" data-k="${esc(it.k)}" aria-pressed="${on}">${on ? '✓ In it' : 'Add'}</button></li>`; }).join('')}</ul>`
-      : `<p class="note" style="margin:0">None of your vibes is a close match.</p>`;
-  }
-  if (me && !vibes().some(v => norm(v.name) === norm(me.s.name))){
-    const par = best && best.f.pct >= 30 && !best.v.parent && best.v.songs.some(s => styleOf(s)?.fam === me.fam) ? best.v : vibes().find(v => !v.parent && FAMS[me.fam].kw.some(k => norm(v.name).includes(k)));
-    out += `<div class="sh-row" style="margin-top:8px"><button class="btn small" data-act="style-vibe" data-k="${esc(it.k)}" data-s="${me.s.id}" data-p="${par ? esc(par.id) : ''}">+ Start a “${esc(me.s.name)}” vibe${par ? ' inside ' + esc(par.name) : ''}</button></div>`;
+  // Best matches; skip a vibe when a better pick sits inside it (adding there adds it here too)
+  const all = fitList(it).filter(o => o.f.pct >= 35), fits = [];
+  for (const o of all){ if (fits.length >= 3) break; if (fits.some(x => isDescendant(x.v, o.v.id))) continue; fits.push(o); }
+  const best = fits[0], weak = !best || best.f.pct < 45, ideas = newVibeIdeas(it);
+  const row = ({v, f}, big) => { const on = inVibe(v, it); return `<li class="${big ? 'fitbest' : ''}"><span class="vdot" style="background:${esc(v.color)}"></span>
+    <span class="fn"><b>${esc(vibePath(v))}</b><span class="note"><span class="fitw${f.pct >= 70 ? ' great' : ''}">${fitWord(f.pct)}</span>${f.why ? ' · ' + esc(f.why) : ''}</span></span>
+    <button class="btn small ${on ? '' : 'primary'}" data-act="fit-add" data-id="${esc(v.id)}" data-k="${esc(it.k)}" aria-pressed="${on}">${on ? '✓ Added' : 'Add'}</button></li>`; };
+  const idea = x => `<li><span class="vdot" style="background:var(--line)"></span><span class="fn"><b>${esc(x.name)}</b><span class="note">${esc(x.why)}${x.parent ? ' · inside ' + esc(x.parent.name) : x.makeGroup ? ' · inside a new ' + esc(x.makeGroup) + ' vibe' : ''}</span></span>
+    <button class="btn small" data-act="nv-make" data-k="${esc(it.k)}" data-n="${esc(x.name)}" data-p="${x.parent ? esc(x.parent.id) : ''}" data-g="${esc(x.makeGroup || '')}">+ Start</button></li>`;
+  out += `<div class="grp">Where it goes</div>`;
+  if (!weak){
+    out += `<ul class="fitlist">${row(best, true)}</ul>`;
+    if (fits.length > 1) out += `<p class="note" style="margin:10px 0 6px">Also works in</p><ul class="fitlist">${fits.slice(1).map(o => row(o)).join('')}</ul>`;
+    if (best.f.pct < 60 && ideas.length) out += `<p class="note" style="margin:10px 0 6px">Or start a new vibe</p><ul class="fitlist">${idea(ideas[0])}</ul>`;
+  } else {
+    out += `<div class="fitnone"><b>${vibes().length ? 'This doesn’t sound like any of your vibes yet.' : 'You don’t have any vibes yet.'}</b>
+      ${ideas.length ? `<span class="note">Start one for it:</span>` : `<span class="note">Once Rotation knows its genre or sound, it’ll suggest a new vibe for it.</span>`}</div>`;
+    if (ideas.length) out += `<ul class="fitlist">${ideas.map(idea).join('')}</ul>`;
+    if (best) out += `<p class="note" style="margin:10px 0 6px">Closest one you have</p><ul class="fitlist">${row(best)}</ul>`;
   }
   return out;
 }
@@ -3617,6 +3645,13 @@ document.addEventListener('click', e => {
   else if (a === 'vpick'){ st.add = null; st.sheet = null; st.vpick = b.dataset.k; renderSheet(); }
   else if (a === 'vpick-back'){ st.vpick = null; renderSheet(); }
   else if (a === 'fit-add'){ const v = vibeById(b.dataset.id), it = itemOf(b.dataset.k); if (v && it){ const on = !inVibe(v, it); setInVibe(v, it, on); toast(on ? `Added to ${v.name}` : `Removed from ${v.name}`); renderSheet(); if (st.tab === 'vibes') render(); } }
+  else if (a === 'nv-make'){
+    const it = itemOf(b.dataset.k); if (!it) return;
+    let par = b.dataset.p ? vibeById(b.dataset.p) : null;
+    if (!par && b.dataset.g) par = groupVibe(b.dataset.g) || makeVibe(b.dataset.g, null, []);
+    const v = makeVibe(b.dataset.n, par?.id || null, [it]);
+    toast(`Started ${vibePath(v)} with this song`); renderSheet(); if (st.tab === 'vibes') render();
+  }
   else if (a === 'style-vibe'){ const it = itemOf(b.dataset.k), s = STYLE_BY[b.dataset.s]; if (it && s){ const v = makeVibe(s.name, b.dataset.p || null, [it]); toast(`Made ${vibePath(v)}`); renderSheet(); if (st.tab === 'vibes') render(); } }
   else if (a === 'style-split'){
     const p = vibeById(st.vibeOpen), s = STYLE_BY[b.dataset.s]; if (!p || !s) return;
