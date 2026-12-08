@@ -346,12 +346,15 @@ nav button[aria-current=page] svg{stroke:url(#navgrad)}
 .profbtn img{width:100%;height:100%;object-fit:cover;display:block}
 .prof{display:flex;align-items:center;gap:14px;margin-bottom:6px}
 .profimg{width:60px;height:60px;border-radius:50%;object-fit:cover;flex:none;background:var(--grad);color:#fff;display:grid;place-items:center;font:800 26px "Bricolage Grotesque",sans-serif}
+.chips.row{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin-left:-16px;margin-right:-16px;padding:2px 16px 6px;-webkit-mask:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 28px),transparent);mask:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 28px),transparent)}
+.chips.row::-webkit-scrollbar{display:none}
+.chips.row .chip{flex:none}
 </style>
 <script>try{const t=JSON.parse(localStorage.getItem('rot_theme')||'"auto"');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch{}</script>
 </head>
 <body>
 <header class="top">
-  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v57</small></span></span>
+  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v58</small></span></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="profbtn" id="signout" data-act="settings" aria-label="Profile and settings" hidden></button></span>
 </header>
 <main id="app"></main>
@@ -2015,17 +2018,16 @@ function viewRank(){
   all.filter(inRv).forEach(it => itemGenres(it).forEach(g => counts.set(g, (counts.get(g) || 0) + 1)));
   const sel = st.rankGenres.filter(g => counts.has(g));
   const ordered = [...counts.entries()].sort((x, y) => y[1] - x[1]).map(x => x[0]);
-  const shownG = st.moreRankGenres ? ordered : [...new Set([...ordered.slice(0, 10), ...sel])];
+  const shownG = [...new Set([...sel, ...ordered.slice(0, 40)])];
   const keep = it => inRv(it) && (!sel.length || itemGenres(it).some(g => sel.includes(g)));
   const visible = all.filter(keep).length;
   const vcount = v => type === 'track' ? all.filter(it => inVibe(v, it)).length : null;
   const vibeChips = type === 'album' || !vibes().length || !all.length ? '' : `<div class="ghead"><b>Vibe${rv ? ' · ' + esc(vibePath(rv)) + ' · ' + visible + ' ranked' : ''}</b>${rv ? '<button class="linkbtn" data-act="rvibe" data-id="">Show all</button>' : ''}</div>
-      <div class="chips" style="margin-bottom:12px">${vibesTree().map(([v, d]) => { const c = vcount(v); return `<button class="chip" data-act="rvibe" data-id="${esc(v.id)}" aria-pressed="${rv === v}"><span class="vdot" style="background:${esc(v.color)};width:8px;height:8px;margin-right:6px"></span>${esc(d ? '› ' + v.name : v.name)}${c != null ? ` <span class="muted" style="font-weight:500">${c}</span>` : ''}</button>`; }).join('')}</div>`;
+      <div class="chips row" style="margin-bottom:12px">${[...vibes().filter(v => !v.parent || !vibeById(v.parent)), ...(rv && rv.parent && vibeById(rv.parent) ? [rv] : [])].map(v => { const c = vcount(v); return `<button class="chip" data-act="rvibe" data-id="${esc(v.id)}" aria-pressed="${rv === v}"><span class="vdot" style="background:${esc(v.color)};width:8px;height:8px;margin-right:6px"></span>${esc(v.name)}${c != null ? ` <span class="muted" style="font-weight:500">${c}</span>` : ''}</button>`; }).join('')}</div>`;
   const chips = !all.length ? '' : !ordered.length
     ? `<p class="note">${genreFetching ? 'Looking up genres…' : 'Spotify didn’t share genres for these yet.'}</p>`
-    : `<div class="ghead"><b>Filter by genre${sel.length ? ' · ' + visible + ' of ' + all.length + ' shown' : ''}</b>${sel.length ? '<button class="linkbtn" data-act="rgenre-clear">Show all</button>' : ''}</div>
-      <div class="chips" style="margin-bottom:14px">${shownG.map(g => `<button class="chip" data-act="rgenre" data-g="${esc(g)}" aria-pressed="${sel.includes(g)}">${esc(titleCase(g))} <span class="muted" style="font-weight:500">${counts.get(g)}</span></button>`).join('')}
-      ${ordered.length > 10 ? `<button class="chip more" data-act="rgenre-more">${st.moreRankGenres ? 'Fewer' : 'More genres'}</button>` : ''}</div>`;
+    : `<div class="ghead"><b>Genre${sel.length ? ' · ' + visible + ' of ' + all.length + ' shown' : ''}</b>${sel.length ? '<button class="linkbtn" data-act="rgenre-clear">Show all</button>' : ''}</div>
+      <div class="chips row" style="margin-bottom:14px">${shownG.map(g => `<button class="chip" data-act="rgenre" data-g="${esc(g)}" aria-pressed="${sel.includes(g)}">${esc(titleCase(g))} <span class="muted" style="font-weight:500">${counts.get(g)}</span></button>`).join('')}</div>`;
   const tiers = TIERS.map(t => {
     const inTier = arr.filter(r => r.t === t).map(r => meta[r.k]).filter(Boolean);
     const its = inTier.filter(keep), hidden = inTier.length - its.length;
@@ -3093,9 +3095,14 @@ function viewLibrary(){
     : '<p class="note">Looking up genres\u2026</p>';
   let rows = [], total = 0, note = '';
   if (type === 'track'){
-    const list = L.songList.filter(e => match(String(e.sub).split(', ')[0])); total = list.length;
+    // Songs you've already ranked are hidden here
+    const rk = new Set(), rsk = new Set();
+    ranks.track.forEach(r => { rk.add(r.k); const m = meta[r.k]; if (m) rsk.add(songKey(m)); });
+    const unranked = L.songList.filter(e => { const it = songItem(e); return !rk.has(it.k) && !rsk.has(songKey(it)); });
+    const list = unranked.filter(e => match(String(e.sub).split(', ')[0])); total = list.length;
     rows = list.slice(0, show).map((e, i) => libRow(songItem(e), i + 1, e.c, e.c === 1 ? 'play' : 'plays'));
-    note = `${L.songList.length.toLocaleString()} songs you’ve played, most played first.`;
+    const hid = L.songList.length - unranked.length;
+    note = `${unranked.length.toLocaleString()} songs you haven’t ranked yet, most played first.${hid ? ` ${hid.toLocaleString()} ranked song${hid === 1 ? ' is' : 's are'} hidden.` : ''}`;
   } else if (type === 'artist'){
     const list = L.artistList.filter(a => match(a.name)); total = list.length;
     rows = list.slice(0, show).map((a, i) => libRow(artistItem(a, `${fmtDur(a.ms)} listened`), i + 1, a.n, a.n === 1 ? 'song' : 'songs'));
