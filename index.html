@@ -365,7 +365,7 @@ nav button[aria-current=page] svg{stroke:url(#navgrad)}
 </head>
 <body>
 <header class="top">
-  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v63</small></span></span>
+  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v64</small></span></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="profbtn" id="signout" data-act="settings" aria-label="Profile and settings" hidden></button></span>
 </header>
 <main id="app"></main>
@@ -2266,6 +2266,7 @@ function renderSheet(){
 function drawSheet(){
   if (st.albumOpen && !st.sendK){ const el = SBUF; el.hidden = false; el.innerHTML = albumSheet(); return; }
   if (st.sendK){ const el = SBUF; el.hidden = false; el.innerHTML = sendSheet(); return; }
+  if (st.imp){ const el = SBUF; el.hidden = false; el.innerHTML = importSheet(); return; }
   if (st.exportText != null){ const el = SBUF; el.hidden = false; el.innerHTML = exportSheet(); return; }
   if (st.settings){ const el = SBUF; el.hidden = false; el.innerHTML = settingsSheet(); return; }
   if (st.chat){ const el = SBUF; el.hidden = false; el.innerHTML = chatSheet(); setTimeout(chatScroll, 0); return; }
@@ -2930,6 +2931,86 @@ function profileBadge(){
   const html = img ? `<img src="${esc(img)}" alt="">` : `<span>${esc(String(name).trim().charAt(0).toUpperCase() || '?')}</span>`;
   if (b._h !== html){ b._h = html; b.innerHTML = html; }
 }
+/* ---------- Import a plan: paste a list of vibes and songs, and Rotation builds it ---------- */
+// Format (same as the export): "- Parent", "  - Child: Song – Artist; Song – Artist". Two spaces per level.
+function parsePlan(text){
+  const out = [];
+  for (const raw of String(text).split(/\r?\n/)){
+    const m = raw.replace(/\t/g, '  ').match(/^(\s*)[-•*]\s+(.+)$/); if (!m) continue;
+    const depth = Math.floor(m[1].length / 2);
+    let body = m[2].trim(), songs = [];
+    const c = body.search(/:\s/);
+    if (c > 0){ songs = body.slice(c + 1).split(/\s*;\s*/).map(x => x.replace(/\s*\[[^\]]*\]\s*$/, '').replace(/\s*\(\d+\)\s*$/, '').trim()).filter(Boolean); body = body.slice(0, c); }
+    const name = body.replace(/\s*\(\d+ songs?[^)]*\)\s*$/, '').trim();  // drop the export's "(12 songs…)", keep names like "Melodic rap (low tempo)"
+    if (!name) continue;
+    out.push({depth, name, songs:songs.map(x => { let i = x.lastIndexOf(' – '); if (i < 0) i = x.lastIndexOf(' — '); if (i < 0) i = x.lastIndexOf(' - ');
+      return i > 0 ? {title:x.slice(0, i).trim(), artist:x.slice(i + 3).trim()} : {title:x, artist:''}; })});
+  }
+  return out;
+}
+const cleanT = t => norm(String(t).replace(/\s*[\(\[][^)\]]*(feat|with|remix|edit|version|remaster)[^)\]]*[\)\]]/gi, '').replace(/\s+-\s+.*$/, ''));
+function findKnownSong(title, artist){
+  const t = cleanT(title), a = norm(artist.split(',')[0]);
+  const ok = it => it && it.type === 'track' && cleanT(it.name) === t && (!a || norm(it.sub || firstArtist(it)).includes(a));
+  for (const v of vibes()) for (const x of v.songs) if (ok(x) && x.id) return x;
+  for (const x of Object.values(meta)) if (ok(x) && x.id) return x;
+  for (const r of ['short_term','medium_term','long_term']) for (const x of (st.top[r]?.tracks || [])) if (ok(x)) return x;
+  if (PL){ for (const e of libData().songList){ if (e.id && cleanT(e.name) === t && (!a || norm(e.sub).includes(a))) return songItem(e); } }
+  return null;
+}
+async function resolveSong(title, artist){
+  const known = findKnownSong(title, artist); if (known) return known;
+  const clean = x => String(x).replace(/"/g, '').replace(/\s*[\(\[].*?[\)\]]/g, '').trim();
+  const tries = [artist ? `track:"${clean(title)}" artist:"${clean(artist.split(',')[0])}"` : `track:"${clean(title)}"`, `${clean(title)} ${clean(artist.split(',')[0])}`];
+  for (const q of tries){
+    try{
+      const j = await api(`/search?type=track&limit=5&q=${encodeURIComponent(q)}`);
+      const items = j?.tracks?.items || [], a = norm(artist.split(',')[0]);
+      const t = items.find(x => !a || x.artists.some(y => norm(y.name) === a || norm(y.name).includes(a) || a.includes(norm(y.name)))) || (a ? null : items[0]);
+      if (t) return fromTrack(t);
+    }catch{}
+  }
+  return null;
+}
+async function runImport(){
+  const I = st.imp; if (!I || I.busy) return;
+  const plan = parsePlan($('#imptext')?.value ?? I.text); I.text = $('#imptext')?.value ?? I.text;
+  if (!plan.length){ I.msg = 'Couldn’t find any vibes in that. Each vibe goes on its own line starting with “- ”.'; renderSheet(); return; }
+  I.busy = true; I.made = 0; I.reused = 0; I.added = 0; I.missing = []; I.total = plan.reduce((t, n) => t + n.songs.length, 0); I.done = 0; I.msg = '';
+  const stack = [];
+  for (const n of plan){
+    const parent = n.depth > 0 ? stack[n.depth - 1] || null : null;
+    let v = vibes().find(x => norm(x.name) === norm(n.name) && (x.parent || null) === (parent?.id || null))
+      || (!parent ? vibes().find(x => norm(x.name) === norm(n.name) && !vibeById(x.parent)) : null);
+    if (v) I.reused++; else { v = makeVibe(n.name, parent?.id || null, []); I.made++; }
+    stack[n.depth] = v; stack.length = n.depth + 1;
+    for (const sg of n.songs){
+      I.now = `${sg.title}${sg.artist ? ' – ' + sg.artist : ''}`; if (I.done % 3 === 0) renderSheet();
+      const it = await resolveSong(sg.title, sg.artist);
+      if (it){ if (!inVibe(v, it)){ v.songs.push(slimTrack(it)); v.nope = (v.nope || []).filter(k => k !== it.k); I.added++; } }
+      else I.missing.push(`${sg.title}${sg.artist ? ' – ' + sg.artist : ''} (${n.name})`);
+      I.done++;
+    }
+  }
+  syncTree(); LS.set('lists', lists); markDirty(); LIBC = null;
+  I.busy = false; I.finished = true; I.now = '';
+  renderSheet(); render();
+}
+function importSheet(){
+  const I = st.imp;
+  const body = I.finished
+    ? `<p style="margin:0 0 8px"><b>Done.</b> Made ${I.made} new vibe${I.made === 1 ? '' : 's'}${I.reused ? `, used ${I.reused} you already had` : ''}, and added ${I.added} song${I.added === 1 ? '' : 's'}.</p>
+       ${I.missing.length ? `<p class="note" style="margin:0 0 6px">Couldn’t find ${I.missing.length} on Spotify (check the spelling, or add them by hand):</p><p class="note" style="margin:0">${esc(I.missing.join('; '))}</p>` : ''}
+       <div class="sh-row"><button class="btn primary" data-act="imp-done">See my vibes</button></div>`
+    : I.busy
+    ? `<p style="margin:0 0 6px"><b>Building your vibes…</b> ${I.done} of ${I.total} songs</p><div class="cov"><span style="width:${I.total ? (I.done / I.total * 100).toFixed(1) : 0}%;background:var(--grad)"></span></div><p class="note" style="margin:8px 0 0">${esc(I.now || '')}</p>`
+    : `<p class="note" style="margin:0 0 8px">Paste a plan (like the one Claude wrote you). One vibe per line starting with “- ”, two spaces before a vibe that goes inside the one above, and songs after a colon: <i>Song – Artist; Song – Artist</i>. Nothing gets deleted, and vibes you already have are reused.</p>
+       <textarea id="imptext" class="exportbox" placeholder="- Rap&#10;  - Hype rap: SKELETONS – Travis Scott; goosebumps – Travis Scott">${esc(I.text || '')}</textarea>
+       ${I.msg ? `<p class="err">${esc(I.msg)}</p>` : ''}
+       <div class="sh-row"><button class="btn primary" data-act="imp-run">Build my vibes</button><button class="btn" data-act="close">Cancel</button></div>`;
+  return `<div class="scrim" data-act="${I.busy ? '' : 'close'}"></div>
+  <div class="panel" role="dialog" aria-modal="true" aria-label="Import a plan"><h2 style="font-size:24px;margin-bottom:8px">Import a plan</h2>${body}</div>`;
+}
 // A plain-text summary of your vibes, rankings and listening, to paste into a chat with Claude
 function exportForClaude(){
   const tierK = new Map(), tierSK = new Map();
@@ -2995,7 +3076,7 @@ function settingsSheet(){
     <div class="sh-row" style="margin-top:0">${CLOUD ? '<button class="btn small" data-act="sync-now">Sync now</button>' : ''}<button class="btn small" data-act="go-songinfo">Song info</button></div>
     <div class="grp">Get help from Claude</div>
     <p class="note" style="margin:0 0 8px">Copies your vibes, rankings and listening as text you can paste into a chat with Claude.</p>
-    <div class="sh-row" style="margin-top:0"><button class="btn small primary" data-act="export">Copy my data for Claude</button></div>
+    <div class="sh-row" style="margin-top:0"><button class="btn small primary" data-act="export">Copy my data for Claude</button><button class="btn small" data-act="imp-open">Import a plan</button></div>
     <div class="grp">App</div>
     <p class="note" style="margin:0 0 8px">Rotation ${esc($('.brand small')?.textContent || '')}</p>
     <div class="sh-row" style="margin-top:0"><button class="btn small" data-act="upd-check">Check for update</button></div>
@@ -3673,6 +3754,10 @@ document.addEventListener('click', e => {
   }
   else if (a === 'close' && st.albumOpen && st.sendK){ st.sendK = null; renderSheet(); }
   else if (a === 'close' && st.albumOpen && st.info){ st.albumOpen = null; renderSheet(); }
+  else if (a === 'close' && st.imp){ if (!st.imp.busy){ st.imp = null; renderSheet(); } }
+  else if (a === 'imp-open'){ st.settings = false; st.imp = {text:LS.get('impDraft', '')}; renderSheet(); }
+  else if (a === 'imp-run'){ LS.set('impDraft', $('#imptext')?.value || ''); runImport(); }
+  else if (a === 'imp-done'){ st.imp = null; LS.set('impDraft', ''); renderSheet(); st.tab = 'vibes'; st.vibeOpen = null; render(); window.scrollTo(0, 0); }
   else if (a === 'close' && st.exportText != null){ st.exportText = null; st.exportCopied = false; renderSheet(); }
   else if (a === 'export'){ b.disabled = true; b.dataset.dirty = '1'; b.textContent = 'Getting it ready…';
     (PL ? Promise.resolve() : loadPlays().catch(() => {})).then(async () => { await sinfoCache().catch(() => {}); st.exportText = exportForClaude(); st.exportCopied = await copyText(st.exportText); renderSheet(); }); }
