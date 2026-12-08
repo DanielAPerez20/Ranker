@@ -359,7 +359,7 @@ nav button[aria-current=page] svg{stroke:url(#navgrad)}
 </head>
 <body>
 <header class="top">
-  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v59</small></span></span>
+  <span class="brandwrap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand">Rotation <small style="font:500 12px Figtree,sans-serif;color:var(--muted)">v60</small></span></span>
   <span><button class="linkbtn" id="syncbtn" data-act="sync-info" hidden></button> <button class="profbtn" id="signout" data-act="settings" aria-label="Profile and settings" hidden></button></span>
 </header>
 <main id="app"></main>
@@ -2340,6 +2340,7 @@ const STYLES = [
   {id:'rock', fam:'rock', par:'Rock', name:'Rock', kw:['rock','classic rock','album rock','soft rock'], desc:'Rock that doesn’t fit a narrower style'},
 ];
 const STYLE_BY = Object.fromEntries(STYLES.map(s => [s.id, s]));
+const GENERIC_STYLES = new Set(['rap', 'house', 'rock', 'pop', 'countrypop', 'rnb', 'latinpop']);
 const FAMS = {dance:{name:'Electronic / dance', kw:['house','garage','techno','edm','electro','dance','disco','dubstep','drum and bass','dnb','jungle','trance','electronic','club','amapiano','bass']},
   hiphop:{name:'Hip hop / rap', kw:['hip hop','rap','trap','drill','grime']},
   latin:{name:'Latin', kw:['reggaeton','latin','urbano','dembow','bachata','salsa','corrido','mexican','cumbia','merengue','perreo','tropical']},
@@ -2392,15 +2393,20 @@ function styleOf0(it, gs, x){
   let cands, how;
   if (hits.length){ cands = hits.map(([s, k]) => [s, k * 3 + (soundFit(x, s) ?? 0.5) * 1.2]); how = 'genre'; }
   else {
+    // Without any genre, sound alone can't tell rap from country, so don't guess a genre
     const fam = famOf(gs);
-    if (!x && !fam) return null;
-    const pool = fam ? STYLES.filter(s => s.fam === fam) : STYLES.filter(s => s.t || s.e);
-    cands = pool.map(s => [s, (soundFit(x, s) ?? 0.4) + (fam ? 0.3 : 0)]);
+    if (!fam) return null;
+    cands = STYLES.filter(s => s.fam === fam).map(s => [s, (soundFit(x, s) ?? 0.4) + 0.3]);
     how = 'sound';
-    if (!fam && Math.max(...cands.map(c => c[1])) < 0.85) return null;
   }
   cands.sort((a, b) => b[1] - a[1]);
-  const s = cands[0][0], why = [];
+  let s = cands[0][0];
+  // A broad tag ("rap", "house", "pop", "rock"): let the sound pick the sub-style within that group
+  if (how === 'genre' && GENERIC_STYLES.has(s.id) && x){
+    const alt = STYLES.filter(o => o.fam === s.fam && !GENERIC_STYLES.has(o.id) && (o.t || o.e || o.a || o.s || o.v || o.d)).map(o => [o, soundFit(x, o) ?? 0]).sort((a, b) => b[1] - a[1])[0];
+    if (alt && alt[1] >= 0.8) s = alt[0];
+  }
+  const why = [];
   const g = gs.find(g => s.kw.some(k => g.includes(k))); if (g) why.push('Genre: ' + g);
   if (x?.tempo) why.push(Math.round(x.tempo) + ' BPM');
   if (x) why.push(...soundWords(x).filter(w => !/Fast|Slow/.test(w)).slice(0, 2).map(w => w.toLowerCase()));
@@ -2466,7 +2472,7 @@ function newVibeIdeas(it){
     const top = norm(name) === norm(group);
     out.push({name, why, parent:top ? null : gv, makeGroup:!top && !gv ? group : null}); };
   if (norm(me.s.name) !== norm(group)) add(me.s.name, me.s.desc);
-  if (f) add(`${f.word} ${group.toLowerCase()}`, `${f.desc} ${group.toLowerCase()}`);
+  if (f && !norm(me.s.name).includes(norm(f.word).split(' ')[0])) add(`${f.word} ${group.toLowerCase()}`, `${f.desc} ${group.toLowerCase()}`);
   if (!gv) add(group, `A home for all your ${group.toLowerCase()}`);
   return out.slice(0, 3);
 }
@@ -2493,7 +2499,8 @@ function styleBox(it){
     if (best.f.pct < 60 && ideas.length) out += `<p class="note" style="margin:10px 0 6px">Or start a new vibe</p><ul class="fitlist">${idea(ideas[0])}</ul>`;
   } else {
     out += `<div class="fitnone"><b>${vibes().length ? 'This doesn’t sound like any of your vibes yet.' : 'You don’t have any vibes yet.'}</b>
-      ${ideas.length ? `<span class="note">Start one for it:</span>` : `<span class="note">Once Rotation knows its genre or sound, it’ll suggest a new vibe for it.</span>`}</div>`;
+      ${ideas.length ? `<span class="note">Start one for it:</span>` : `<span class="note">Rotation doesn’t know this song’s genre yet, so it can’t suggest a new vibe on its own.</span>
+        <div class="sh-row" style="margin-top:8px"><button class="btn small primary" data-act="chat" data-k="${esc(it.k)}">💬 Ask the vibe helper</button></div>`}</div>`;
     if (ideas.length) out += `<ul class="fitlist">${ideas.map(idea).join('')}</ul>`;
     if (best) out += `<p class="note" style="margin:10px 0 6px">Closest one you have</p><ul class="fitlist">${row(best)}</ul>`;
   }
